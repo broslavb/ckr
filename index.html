@@ -11883,6 +11883,19 @@ function qopSave(){
     var job=null, ji;
     for(ji=0;ji<QOP_PJOBS.length;ji++){ if(QOP_PJOBS[ji].painterId===p._id && (QOP_PJOBS[ji].vin||"").toUpperCase()===c.vin){ job=QOP_PJOBS[ji]; break; } }
     var btn=document.getElementById("cashq-save"); if(btn) btn.disabled=true;
+    // Відкритого заїзду немає → перш ніж СТВОРЮВАТИ новий, перевіряємо, чи авто
+    // вже не ЗАКРИТЕ у цього маляра (інакше виникав дубль-заїзд, 2026-11-30)
+    var precheck = job ? Promise.resolve(true)
+      : db.collection("paint_jobs").where("vin","==",c.vin).limit(20).get().then(function(s){
+          var closed=null; s.forEach(function(d){ var jj=d.data(); if(jj.painterId===p._id && jj.status==="closed") closed=jj; });
+          if(!closed) return true;
+          return confirm("⚠ Це авто вже ЗАКРИТЕ у "+p.name+" ("+(closed.closedDate||"")+", "
+            +Math.round((closed.totalUAH||0)+(closed.extraUAH||0)).toLocaleString("uk-UA")+" грн).\n\n"
+            +"Створити НОВИЙ заїзд з авансом "+amount.toLocaleString("uk-UA")+" грн?\n"
+            +"Якщо це ДОПЛАТА по вже закритому авто — натисніть «Скасувати», інакше буде дубль авто у маляра.");
+        }).catch(function(){ return true; });
+    precheck.then(function(ok){
+    if(!ok){ if(btn) btn.disabled=false; qopSt("Скасовано — заїзд не створено"); return; }
     var save = job
       ? db.collection("paint_jobs").doc(job._id).update({advances:(job.advances||[]).concat([adv])})
       : db.collection("paint_jobs").add({
@@ -11901,6 +11914,7 @@ function qopSave(){
       paintCashOp(amount, "Малярка "+p.name+" — аванс · "+(c.car||c.vin)+(note?" ("+note+")":""), c.car||"", c.vin, date).then(fin)
         .catch(function(e){ if(btn) btn.disabled=false; qopClose(); showToast("⚠ Аванс записано в малярку, але в Касу НЕ потрапив: "+e.message+" — зробіть Звірку з Касою"); cashLoadOps(); });
     }).catch(function(e){ if(btn) btn.disabled=false; qopSt("Помилка: "+e.message); });
+    });   // кінець precheck.then
     return;
   }
 
@@ -14951,7 +14965,18 @@ function paintDoClose(){
 function paintDeleteJob(id){
   if(!isAdmin()){ showToast("Лише власник"); return; }
   if(!confirm("Видалити запис малярки? (Касові витрати по ньому лишаться в Касі)")) return;
-  db.collection("paint_jobs").doc(id).delete().then(function(){ paintInit(); }).catch(function(e){ showToast("Помилка: "+e.message); });
+  var j = PAINT_JOBS.find(function(x){ return x._id===id; });
+  var ext = ((j&&j.extras)||[]).filter(function(x){ return x.cashOpId; });
+  db.collection("paint_jobs").doc(id).delete().then(function(){
+    // Привʼязані таксі (малярка) — відвʼязати, щоб знову привʼязались до
+    // правильного заїзду (або повисли червоним угорі вкладки)
+    return Promise.all(ext.map(function(x){
+      return db.collection("cash_operations").doc(x.cashOpId).update({linked:false, paint:false, linkedPaintJobId:""}).catch(function(){});
+    }));
+  }).then(function(){
+    if(ext.length) showToast("Видалено; 🚕 таксі ("+ext.length+") відвʼязано — привʼяжеться до відкритого заїзду");
+    paintInit();
+  }).catch(function(e){ showToast("Помилка: "+e.message); });
 }
 
 // ── ПІДТЯГУВАННЯ В РОБОТИ: «Малярні — факт» (при відкритті калькуляції, лише адмін) ──

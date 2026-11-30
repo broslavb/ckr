@@ -2026,6 +2026,7 @@ body.hero-on .hero-pad{margin-right:40vw}
           <span class="pm-sval" id="so-balance" style="color:var(--bl)">0 грн</span>
         </div>
         <div id="so-paint-pending" class="no-print"></div>
+        <div id="so-ptaxi-pending" class="no-print"></div>
         <div id="so-adm-profit" class="no-print"></div>
       </div>
 
@@ -9684,6 +9685,50 @@ function soPaintMarkLinked(){
   var el=document.getElementById("so-paint-pending"); if(el) el.innerHTML="";
 }
 
+// ── Таксі (малярка) з Каси → ТО: у «Малярні — факт» ──────────────────────────
+// Незалінковані paint_extra по VIN цього ТО. «➕ Додати» плюсує суму до
+// SO_MAL_ACTUAL; при збереженні операції Каси стають linked+paint (статистика
+// не задвоює, у відкриту малярку вдруге не привʼяжуться). Якщо авто ще буде
+// у маляра — краще лишити: привʼяжеться там і зайде у факт при закритті.
+var SO_PTAXI_TO_LINK=[];
+function soPullPaintTaxi(vin){
+  var el=document.getElementById("so-ptaxi-pending"); if(el) el.innerHTML="";
+  SO_PTAXI_TO_LINK=[];
+  vin=(vin||"").toUpperCase().trim();
+  if(!vin || !isAdmin() || !el) return;
+  db.collection("cash_operations").where("dest","==","paint_extra").limit(500).get().then(function(snap){
+    var ops=[], sum=0;
+    snap.forEach(function(d){
+      var o=d.data();
+      if(o.linked) return;
+      if(String(o.vin||"").toUpperCase().trim()!==vin) return;
+      ops.push(Object.assign({_id:d.id}, o)); sum+=Math.round(o.amount||0);
+    });
+    if(!ops.length) return;
+    var ids=ops.map(function(o){ return o._id; }).join(",");
+    el.innerHTML='<div style="margin:8px 0;border:1px solid #e67e22;border-radius:6px;padding:8px 12px;background:rgba(230,126,34,.07);font-family:var(--mono);font-size:11px" data-admin-only>'
+      +'🚕 <b>Таксі (малярка) з Каси:</b> '+ops.map(function(o){ return paintFmt(o.amount||0)+' грн ('+escH(o.date||"")+')'; }).join(" + ")+' = <b>'+paintFmt(sum)+' грн</b>'
+      +'<div style="margin-top:6px"><button class="btn btn-p" style="font-size:11px;padding:3px 10px" onclick="soPaintTaxiApply('+sum+',\''+ids+'\')">➕ Додати у «Малярні — факт»</button>'
+      +' <span style="color:var(--tx3)">Якщо авто ще поїде до маляра — не додавайте: привʼяжеться там і зайде у факт при закритті.</span></div></div>';
+  }).catch(function(){});
+}
+function soPaintTaxiApply(sum, ids){
+  SO_MAL_ACTUAL = (SO_MAL_ACTUAL||0) + sum;
+  SO_PTAXI_TO_LINK = ids.split(",");
+  var el=document.getElementById("so-ptaxi-pending");
+  if(el) el.innerHTML='<div style="margin:8px 0;padding:6px 12px;color:var(--gr);font-family:var(--mono);font-size:11px">🚕 ✓ +'+paintFmt(sum)+' грн у «Малярні — факт» — ЗБЕРЕЖІТЬ замовлення</div>';
+  soUpdateSummary();
+  showToast("«Малярні — факт» += "+paintFmt(sum)+" грн — збережіть замовлення");
+}
+function soPaintTaxiMarkLinked(){
+  if(!SO_PTAXI_TO_LINK.length) return;
+  SO_PTAXI_TO_LINK.forEach(function(id){
+    db.collection("cash_operations").doc(id).update({linked:true, paint:true, linkedCalcId:soCurrentDocId||"", linkedAt:new Date().toISOString()}).catch(function(){});
+  });
+  SO_PTAXI_TO_LINK=[];
+  var el=document.getElementById("so-ptaxi-pending"); if(el) el.innerHTML="";
+}
+
 function soUpdateSummary(){
   var disc = soDiscRate();
   var partsTotal = 0;
@@ -9910,11 +9955,11 @@ function soSave(){
   var col = db.collection("calculations");
   if(soCurrentDocId){
     col.doc(soCurrentDocId).update(Object.assign({updatedAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(){soMarkCashLinked(); soPaintMarkLinked(); takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, soLogSnap, false)||soLogSnap; payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Оновлено: "+car);})
+      .then(function(){soMarkCashLinked(); soPaintMarkLinked(); soPaintTaxiMarkLinked(); takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, soLogSnap, false)||soLogSnap; payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Оновлено: "+car);})
       .catch(function(e){showToast("Помилка: "+e.message);});
   } else {
     col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(ref){soCurrentDocId=ref.id;soMarkCashLinked();soPaintMarkLinked();takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, null, true); payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Збережено: "+car);})
+      .then(function(ref){soCurrentDocId=ref.id;soMarkCashLinked();soPaintMarkLinked();soPaintTaxiMarkLinked();takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, null, true); payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Збережено: "+car);})
       .catch(function(e){showToast("Помилка: "+e.message);});
   }
 }
@@ -9943,6 +9988,7 @@ function soLoadFromRecord(r, docId){
   takeSnap("service");
   soPullCashExpenses(r.car||"", r.vin||"");   // підтягнути витрати з каси по цьому авто
   soPullPaint(r.vin||"");                     // факт закритої малярки по цьому авто
+  soPullPaintTaxi(r.vin||"");                 // таксі (малярка) з Каси → «Малярні — факт»
   soCheckCancellations();   // попередження про скасовані замовлення
 }
 
@@ -9951,8 +9997,9 @@ function soClear(){
   CALC_PH.service=""; calcPhotoRender("service");
   orgClear("so");
   soCurrentDocId=null; soParts=[]; soWorks=[]; soPayments=[];
-  SO_MAL_ACTUAL=0; SO_PAINT_TO_LINK=[];
+  SO_MAL_ACTUAL=0; SO_PAINT_TO_LINK=[]; SO_PTAXI_TO_LINK=[];
   var sppEl=document.getElementById("so-paint-pending"); if(sppEl) sppEl.innerHTML="";
+  var sptEl=document.getElementById("so-ptaxi-pending"); if(sptEl) sptEl.innerHTML="";
   ["so-car","so-client","so-vin","so-phone"].forEach(function(id){var e=document.getElementById(id);if(e)e.value="";});
   soSetDisc("none"); soSetDiscW("none");
   var soCoC=document.getElementById("so-coord"); if(soCoC) soCoC.value="";

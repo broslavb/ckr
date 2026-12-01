@@ -2906,7 +2906,7 @@ body.hero-on .hero-pad{margin-right:40vw}
       <div class="fld"><label>Дод. затрати (таксі/доставка), грн — обовʼязково</label><input type="number" id="paint-close-extra" min="0" step="50" value="1000" oninput="paintCloseRecalc()"/></div>
       <div class="fld"><label>Коментар до дод. затрат</label><input type="text" id="paint-close-extranote" placeholder="таксі, доставка..."/></div>
     </div>
-    <div class="adm-fld" style="margin-top:4px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--tx2)"><input type="checkbox" id="paint-close-own"/> 🔒 Доплату даю своїми коштами — в Касу НЕ писати</label></div>
+    <div class="adm-fld" style="margin-top:4px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--tx2)"><input type="checkbox" id="paint-close-kasa" onchange="paintCloseRecalc()"/> 💵 Доплату з Каси — записати витрату в Касу <span style="color:var(--tx3)">(без галочки — 🔒 мої власні кошти)</span></label></div>
     <div class="pay-status" id="paint-close-calc" style="font-weight:bold"></div>
     <div class="pay-status" id="paint-close-status"></div>
     <div class="pay-btns">
@@ -14715,6 +14715,7 @@ function paintRender(){
     if(isOpen){
       h += '<div class="pay-bal" style="font-size:15px">аванс: '+paintFmt(adv)+' грн</div>'
         + '<div class="pay-sub">загнали '+escH(j.startDate||"")+'</div>'
+        + (j.reopenPrev ? '<div class="pay-sub" style="color:#e67e22">↩ відкрито для виправлення · було закрито '+escH(j.reopenPrev.closedDate||"")+': роботи '+paintFmt(j.reopenPrev.total||0)+' + дод. '+paintFmt(j.reopenPrev.extra||0)+' грн</div>' : '')
         + ((j.advances||[]).map(function(a){ return '<div class="pay-sub">💵 '+paintFmt(a.amount)+' грн · '+escH(a.date||"")+(a.note?' · '+escH(a.note):'')+(a.own?' · 🔒 власні':'')+'</div>'; }).join(""))
         + ((j.extras||[]).map(function(x){ return '<div class="pay-sub" style="color:#e67e22">🚕 '+paintFmt(x.amount)+' грн · '+escH(x.date||"")+(x.note?' · '+escH(x.note):'')+' <span style="color:var(--tx3)">(дод. затрати при закритті)</span></div>'; }).join(""))
         + '<div class="pay-cbtns">'
@@ -14728,7 +14729,8 @@ function paintRender(){
         + '<div class="pay-sub">роботи '+paintFmt(j.totalUAH||0)+' + дод. '+paintFmt(j.extraUAH||0)+(j.extraNote?' ('+escH(j.extraNote)+')':'')+'</div>'
         + '<div class="pay-sub">аванси '+paintFmt(adv)+(j.depositUse>0?' · з депозиту '+paintFmt(j.depositUse):'')+(j.finalPayUAH>0?' · доплата '+paintFmt(j.finalPayUAH):'')+' грн · '+escH(j.closedDate||"")+'</div>'
         + '<div class="pay-sub">'+(j.linked?'<span style="color:var(--gr)">✓ у калькуляції Робіт</span>':'<span style="color:#e67e22">очікує: відкрийте Роботи цього авто, щоб підтягнути факт</span>')+'</div>'
-        + (isAdmin()?'<div class="pay-cbtns"><button style="color:var(--rd)" onclick="paintDeleteJob(\''+j._id+'\')">×</button></div>':'');
+        + (isAdmin()?'<div class="pay-cbtns"><button onclick="paintReopenJob(\''+j._id+'\')" title="Одрук у сумі? Повернути авто у роботу маляра і закрити наново (доплата з Каси / депозит відкотяться)">↩ Відкрити знову</button>'
+            +'<button style="color:var(--rd)" onclick="paintDeleteJob(\''+j._id+'\')">×</button></div>':'');
     }
     return h + '</div></div></div>';
   }
@@ -14876,19 +14878,28 @@ function paintOpenClose(jobId){
   PAINT_CTX = {kind:"close", jobId:jobId};
   var adv = paintJobAdv(j), dep = paintFreeDeposit(j.painterId);
   var extSum = paintJobExtras(j);
+  var rp = j.reopenPrev || null;   // повторне закриття після «↩ Відкрити знову» — старі суми в поля
   document.getElementById("paint-close-title").textContent = "Забрати авто — "+(j.car||j.vin);
   document.getElementById("paint-close-info").innerHTML = "Аванси по авто: <b>"+paintFmt(adv)+" грн</b> · вільний депозит маляра: <b>"+paintFmt(dep)+" грн</b>"
-    + (extSum>0 ? " · 🚕 таксі з Каси: <b>"+paintFmt(extSum)+" грн</b> (вже у «Дод. затратах»)" : "");
+    + (extSum>0 ? " · 🚕 таксі з Каси: <b>"+paintFmt(extSum)+" грн</b> (вже у «Дод. затратах»)" : "")
+    + (rp ? "<br><b style='color:#e67e22'>↩ Повторне закриття</b> (було закрито "+escH(rp.closedDate||"")
+          + (rp.fin>0 ? ", доплата "+paintFmt(rp.fin)+" грн "+(rp.kasa?"з Каси":"🔒 власні") : "")
+          + ") — у полях попередні суми, виправте потрібне" : "");
   document.getElementById("paint-close-dep-lbl").textContent = "З депозиту, грн (доступно "+paintFmt(dep)+")";
-  document.getElementById("paint-close-total").value = "";
-  document.getElementById("paint-close-depuse").value = 0;
+  document.getElementById("paint-close-total").value = rp ? (rp.total||"") : "";
+  document.getElementById("paint-close-depuse").value = rp ? (rp.depuse||0) : 0;
   // Таксі (малярка) з Каси вже привʼязані до авто — вони і є дод. затрати
-  document.getElementById("paint-close-extra").value = extSum>0 ? extSum : 1000;
-  document.getElementById("paint-close-extranote").value = extSum>0 ? ("таксі з Каси ×"+(j.extras||[]).length) : "";
-  var _ow2=document.getElementById("paint-close-own"); if(_ow2) _ow2.checked=false;
+  document.getElementById("paint-close-extra").value = rp ? (rp.extra||0) : (extSum>0 ? extSum : 1000);
+  document.getElementById("paint-close-extranote").value = rp ? (rp.note||"") : (extSum>0 ? ("таксі з Каси ×"+(j.extras||[]).length) : "");
+  // Власник: дефолт — 🔒 власні кошти (галочка «З Каси» — опція); решта — завжди Каса
+  var _kz=document.getElementById("paint-close-kasa"); if(_kz) _kz.checked = false;
   document.getElementById("paint-close-status").textContent = "";
   paintCloseRecalc();
   document.getElementById("paint-close-modal").style.display = "flex";
+}
+function paintCloseOwn(){
+  var k = document.getElementById("paint-close-kasa");
+  return isAdmin() && !(k && k.checked);
 }
 function paintCloseRecalc(){
   if(!PAINT_CTX || PAINT_CTX.kind!=="close") return;
@@ -14901,7 +14912,7 @@ function paintCloseRecalc(){
   if(total<=0){ el.textContent=""; return; }
   el.className = "pay-status";
   el.innerHTML = fin > 0
-    ? "Доплатити маляру зараз: <b style='color:var(--rd)'>"+paintFmt(fin)+" грн</b> (піде витратою в Касу)"
+    ? "Доплатити маляру зараз: <b style='color:var(--rd)'>"+paintFmt(fin)+" грн</b> "+(paintCloseOwn() ? "(🔒 власні кошти — в Касу НЕ піде)" : "(піде витратою в Касу)")
     : (fin < 0 ? "Переплата авансами: <b style='color:var(--bl)'>"+paintFmt(-fin)+" грн</b> — перенесеться у вільний депозит"
                : "Рівно в нуль — доплата не потрібна");
 }
@@ -14922,7 +14933,9 @@ function paintDoClose(){
   var fin = Math.round(total - adv - depuse);
   var surplus = fin<0 ? -fin : 0;
   if(surplus>0 && !confirm("Аванси перевищують вартість на "+paintFmt(surplus)+" грн.\nПеренести залишок у вільний депозит маляра?")) return;
-  var today = new Date().toISOString().slice(0,10);
+  // Повторне закриття (виправлення одруку) — дата первісного закриття
+  var today = (j.reopenPrev && j.reopenPrev.closedDate) || payLocalISO(new Date());
+  var surplusDepId = surplus>0 ? "pd"+Date.now() : "";
   // ЗАПОБІЖНИК: якщо береться депозит — перевіряємо залишок СВІЖИМИ даними з БД
   // (застаріла вкладка могла показувати більший депозит — так і виникав мінус)
   var freshCheck = depuse>0
@@ -14936,31 +14949,99 @@ function paintDoClose(){
         if(depuse>fresh+0.01) throw new Error("З депозиту реально доступно "+paintFmt(Math.max(0,fresh))+" грн (дані оновлено) — зменшіть суму");
       })
     : Promise.resolve();
-  var ownEl = document.getElementById("paint-close-own");
-  var ownPay = !!(ownEl && ownEl.checked && isAdmin());
+  var ownPay = paintCloseOwn();
   freshCheck.then(function(){
   return db.collection("paint_jobs").doc(j._id).update({
     status:"closed", totalUAH:Math.round(total), extraUAH:Math.round(extra), extraNote:extraNote,
     depositUse:Math.round(depuse), finalPayUAH:Math.max(0,fin), finalPayOwn:(ownPay&&fin>0), closedDate:today, linked:false,
-    closedBy:currentUserName||""
+    closedBy:currentUserName||"", finalCashOpId:"", surplusDepId:surplusDepId, reopenPrev:null
   }).then(function(){
     var chain = Promise.resolve();
-    if(fin>0 && !ownPay) chain = chain.then(function(){ return paintCashOp(fin, "Малярка "+(j.painterName||"")+" — доплата (розрахунок) · "+(j.car||j.vin), j.car||"", j.vin||"", today); });
+    // id касової доплати і депозиту-залишку — щоб «↩ Відкрити знову» відкотив точно
+    if(fin>0 && !ownPay) chain = chain.then(function(){
+      return paintCashOp(fin, "Малярка "+(j.painterName||"")+" — доплата (розрахунок) · "+(j.car||j.vin), j.car||"", j.vin||"", today)
+        .then(function(ref){ return db.collection("paint_jobs").doc(j._id).update({finalCashOpId:ref.id}); });
+    });
     if(surplus>0){
       chain = chain.then(function(){
         var p = PAINTERS.find(function(x){ return x._id===j.painterId; });
-        var deposits = ((p&&p.deposits)||[]).concat([{id:"pd"+Date.now(), amount:surplus, date:today, note:"залишок з "+(j.car||j.vin)}]);
+        var deposits = ((p&&p.deposits)||[]).concat([{id:surplusDepId, amount:surplus, date:today, note:"залишок з "+(j.car||j.vin)}]);
         return db.collection("painters").doc(j.painterId).update({deposits:deposits});
       });
     }
     chain.then(function(){
       planSetStageByKey(j.vin, "mal", "done", j.painterName||"");   // План: малярні роботи — виконано
       payClose("paint-close-modal");
-      showToast("✓ Закрито. Факт "+paintFmt(total+extra)+" грн — відкрийте Роботи цього авто, щоб підтягнути");
+      showToast("✓ Закрито"+(fin>0?" · доплата "+paintFmt(fin)+" грн "+(ownPay?"🔒 власні (без Каси)":"→ Каса"):"")+". Факт "+paintFmt(total+extra)+" грн — відкрийте Роботи цього авто, щоб підтягнути");
       paintInit();
     }).catch(function(e){ showToast("Закрито, але: "+e.message); paintInit(); });
   });
   }).catch(function(e){ st.className="pay-status err"; st.textContent="Помилка: "+e.message; });
+}
+// ↩ Відкрити закрите авто знову (одрук у сумі): відкочує доплату з Каси,
+// списання з депозиту, залишок-у-депозит і привʼязку до калькуляції. Аванси
+// і 🚕 таксі лишаються. Старі суми — у reopenPrev (підставляться при закритті).
+function paintReopenJob(id){
+  if(!isAdmin()){ showToast("Лише власник"); return; }
+  var j = PAINT_JOBS.find(function(x){ return x._id===id; });
+  if(!j || j.status!=="closed") return;
+  if(PAINT_JOBS.some(function(x){ return x._id!==j._id && x.status==="open" && x.painterId===j.painterId && (x.vin||"").toUpperCase()===(j.vin||"").toUpperCase(); })){
+    showToast("Це авто вже відкрите у цього маляра — спершу розберіться з дублем"); return;
+  }
+  var pname = j.painterName || "";
+  var car = j.car || j.vin || "";
+  var fin = Math.round(j.finalPayUAH||0);
+  var fromKasa = fin>0 && !j.finalPayOwn;
+  var surplus = Math.max(0, Math.round(paintJobAdv(j) - (j.totalUAH||0) - (j.depositUse||0)));
+  var p = PAINTERS.find(function(x){ return x._id===j.painterId; });
+  var depArr = (p&&p.deposits)||[];
+  var sdep = null;
+  if(surplus>0){
+    var nt = "залишок з "+car;
+    sdep = (j.surplusDepId && depArr.find(function(d){ return d.id===j.surplusDepId; }))
+        || depArr.find(function(d){ return Math.round(d.amount||0)===surplus && d.note===nt && d.date===j.closedDate; })
+        || depArr.find(function(d){ return Math.round(d.amount||0)===surplus && d.note===nt; }) || null;
+  }
+  var L = ["↩ Відкрити знову «"+car+"» у "+pname+"?",
+           "Закрито "+(j.closedDate||"")+": роботи "+paintFmt(j.totalUAH||0)+" + дод. "+paintFmt(j.extraUAH||0)+" грн.", "", "Буде скасовано:"];
+  if(fin>0) L.push(fromKasa ? "· доплата "+paintFmt(fin)+" грн — витрату в КАСІ буде ВИДАЛЕНО" : "· доплата "+paintFmt(fin)+" грн (🔒 власні — Каса не чіпається)");
+  if((j.depositUse||0)>0) L.push("· списання з депозиту "+paintFmt(j.depositUse)+" грн — повернеться у вільний депозит");
+  if(surplus>0) L.push(sdep ? "· залишок "+paintFmt(surplus)+" грн, перенесений у депозит, — буде прибрано" : "· ⚠ залишок "+paintFmt(surplus)+" грн у депозиті не знайдено — перевірте депозит після");
+  if(fin<=0 && !(j.depositUse>0) && surplus<=0) L.push("· лише статус (грошей при закритті не рухалось)");
+  if(j.linked) L.push("· факт уже в калькуляції — після нового закриття відкрийте Роботи/ТО цього авто і натисніть «Оновити»");
+  L.push("", "Аванси і 🚕 таксі лишаються. При закритті поля підставляться старими сумами — виправте потрібне.");
+  if(!confirm(L.join("\n"))) return;
+  var findCash = !fromKasa ? Promise.resolve([])
+    : j.finalCashOpId ? Promise.resolve([j.finalCashOpId])
+    : db.collection("cash_operations").where("desc","==","Малярка "+pname+" — доплата (розрахунок) · "+car).limit(20).get().then(function(s){
+        var c = []; s.forEach(function(d){ var o=d.data(); if(Math.round(o.amount||0)===fin) c.push({id:d.id, date:o.date||""}); });
+        c.sort(function(a,b){ return (b.date===j.closedDate?1:0) - (a.date===j.closedDate?1:0); });
+        return c.length ? [c[0].id] : [];
+      });
+  var cashIds = [];
+  findCash.then(function(ids){
+    cashIds = ids;
+    if(fromKasa && !ids.length && !confirm("⚠ Витрату доплати "+paintFmt(fin)+" грн у Касі не знайдено (могли видалити вручну).\nВсе одно відкрити? (Касу перевірте самі)")) throw {cancel:true};
+    return db.collection("paint_jobs").doc(j._id).update({
+      status:"open", linked:false, linkedCalcId:"",
+      totalUAH:0, extraUAH:0, extraNote:"", depositUse:0, finalPayUAH:0, finalPayOwn:false, finalCashOpId:"", surplusDepId:"",
+      reopenPrev:{ total:j.totalUAH||0, extra:j.extraUAH||0, note:j.extraNote||"", depuse:j.depositUse||0,
+                   closedDate:j.closedDate||"", fin:fin, kasa:fromKasa },
+      reopenedAt:new Date().toISOString(), reopenedBy:currentUserName||""
+    });
+  }).then(function(){
+    return Promise.all(cashIds.map(function(cid){ return db.collection("cash_operations").doc(cid).delete(); }));
+  }).then(function(){
+    if(!sdep) return;
+    // свіжі депозити з БД — прибираємо саме той запис-залишок
+    return db.collection("painters").doc(j.painterId).get().then(function(d){
+      var arr = ((d.exists && d.data().deposits)||[]).filter(function(x){ return x.id!==sdep.id; });
+      return db.collection("painters").doc(j.painterId).update({deposits:arr});
+    });
+  }).then(function(){
+    showToast("↩ «"+car+"» знову у маляра"+(cashIds.length?" · доплату прибрано з Каси":"")+(sdep?" · залишок прибрано з депозиту":"")+" — закрийте з правильною сумою");
+    paintInit();
+  }).catch(function(e){ if(e && e.cancel) return; showToast("Помилка: "+(e&&e.message||e)); paintInit(); });
 }
 function paintDeleteJob(id){
   if(!isAdmin()){ showToast("Лише власник"); return; }

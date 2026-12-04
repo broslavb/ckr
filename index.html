@@ -8937,9 +8937,30 @@ function pmAddCashItem(blockId, name, netSum, markup, ids){
   return true;
 }
 
+// Витрати Каси по ОДНОМУ авто — точкові запити по VIN (як введено / ВЕЛИКІ / малі; регістр VIN
+// у базі не нормалізований) і по назві авто. Раніше кожне відкриття калькуляції читало ВСІ витрати
+// (.limit(1000)) — це зʼїдало денний ліміт читань Firestore, а при >1000 витрат частина губилась.
+// Повертає масив doc-снапшотів type "-" (у колбеках .forEach працює як зі snap).
+function cashOpsForCar(car, vin){
+  var col=db.collection("cash_operations"), qs=[], seen={};
+  var v=String(vin||"").trim();
+  [v, v.toUpperCase(), v.toLowerCase()].forEach(function(x){
+    if(x && !seen[x]){ seen[x]=1; qs.push(col.where("vin","==",x).get()); }
+  });
+  if(car) qs.push(col.where("car","==",car).get());
+  return Promise.all(qs).then(function(snaps){
+    var out=[], ids={};
+    snaps.forEach(function(sn){ sn.forEach(function(d){
+      if(ids[d.id]) return; ids[d.id]=1;
+      if((d.data()||{}).type==="-") out.push(d);
+    }); });
+    return out;
+  });
+}
+
 function pmPullCashExpenses(car, vin){
   if(!car && !vin) return;
-  db.collection("cash_operations").where("type","==","-").limit(1000).get().then(function(snap){
+  cashOpsForCar(car, vin).then(function(snap){
     // Те, що вже є в цій калькуляції — повторно не додаємо
     var already = {};
     PM_BLOCKS.forEach(function(b){ b.items.forEach(function(i){
@@ -10284,7 +10305,7 @@ function soAddCashItem(name, netSum, markup, ids){
 }
 function soPullCashExpenses(car, vin){
   if(!car && !vin) return;
-  db.collection("cash_operations").where("type","==","-").limit(1000).get().then(function(snap){
+  cashOpsForCar(car, vin).then(function(snap){
     // Те, що вже є в цьому замовленні — повторно не додаємо
     var already = {};
     soParts.forEach(function(i){ (i.cashIds||[]).forEach(function(id){ already[id]=true; }); });
@@ -14516,9 +14537,10 @@ var W_CASH_TO_LINK = [];   // застосовані, чекають збере�
 function wPullCashWorks(){
   var el = document.getElementById("w-cash-pending"); if(!el) return;
   var car = (document.getElementById("w-car").value||"").trim();
-  var vin = (document.getElementById("w-vin").value||"").toUpperCase().trim();
+  var vinRaw = (document.getElementById("w-vin").value||"").trim();
+  var vin = vinRaw.toUpperCase();
   if(!car && !vin){ el.innerHTML = ""; return; }
-  db.collection("cash_operations").where("type","==","-").limit(1000).get().then(function(snap){
+  cashOpsForCar(car, vinRaw).then(function(snap){
     W_CASH_OPS = [];
     snap.forEach(function(doc){
       var o = doc.data();

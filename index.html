@@ -14239,11 +14239,13 @@ var STATS_CALCS = [], STATS_CASH = [], STATS_OVH = {};
 function statsInit(){
   var m = document.getElementById("stats-month");
   if(m && !m.value) m.value = new Date().toISOString().slice(0,7);
+  // Без .limit: ліміт без сортування віддає довільну підмножину (за id) — при рості бази
+  // частина авто/витрат місяця тихо випадала б зі статистики.
   Promise.all([
-    db.collection("calculations").limit(600).get(),
+    db.collection("calculations").get(),
     db.collection("worker_payments").get(),
     db.collection("work_accruals").get(),
-    db.collection("cash_operations").where("type","==","-").limit(1000).get(),
+    db.collection("cash_operations").where("type","==","-").get(),
     db.collection("settings").doc("overheads").get()
   ]).then(function(res){
     // Чернетки (status "shelved") — архівні прорахунки, у статистику НЕ входять.

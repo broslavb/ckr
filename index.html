@@ -1405,6 +1405,15 @@ body.hero-on .hero-pad{margin-right:40vw}
   .cash-table{min-width:560px}
   .cash-quick{padding:8px 10px}
 }
+
+/* Захист від перезапису / автооновлення — плашки вгорі */
+.cg-banner{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:450;display:flex;align-items:center;gap:10px;
+  max-width:min(820px,94vw);background:#fff;border:1px solid var(--rd);border-left:5px solid var(--rd);border-radius:12px;
+  box-shadow:var(--shadow);padding:10px 12px 10px 14px;font-size:13px;line-height:1.45;color:var(--tx)}
+.cg-banner.cg-stale{top:auto;bottom:18px;border-color:#e0a100;border-left-color:#e0a100}
+.cg-btn{flex:none;background:var(--rd);color:#fff;border:none;border-radius:999px;padding:6px 14px;font:700 12.5px 'Manrope',Verdana,sans-serif;cursor:pointer}
+.cg-banner .cg-x{flex:none;background:none;border:none;font-size:20px;line-height:1;color:var(--tx2);cursor:pointer;padding:0 2px}
+@media print{ .cg-banner{display:none!important} }
 </style>
 </head>
 <body>
@@ -1443,6 +1452,8 @@ body.hero-on .hero-pad{margin-right:40vw}
 
 <!-- APP -->
 <div id="app-screen">
+<div id="cg-banner" class="cg-banner no-print" style="display:none"></div>
+<div id="cg-stale" class="cg-banner cg-stale no-print" style="display:none"></div>
 
 <!-- PRINT HEADER -->
 <div id="print-header">
@@ -1815,6 +1826,7 @@ body.hero-on .hero-pad{margin-right:40vw}
         </div>
       </div>
 
+      <div id="pm-restore-box" class="no-print" style="display:none;background:rgba(63,91,246,.07);border:1px solid var(--ac);border-left:5px solid var(--ac);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px;line-height:1.5"></div>
       <div id="pm-cancel-banner" class="cancel-banner" style="display:none"></div>
       <!-- Parts blocks will be rendered here -->
       <div id="pm-blocks"></div>
@@ -3330,7 +3342,7 @@ function openCalcLog(kind){
       var when="";
       try{ if(r.at&&r.at.toDate){ var dt=r.at.toDate(); when=fmtDMY(dt.toISOString().slice(0,10))+" "+("0"+dt.getHours()).slice(-2)+":"+("0"+dt.getMinutes()).slice(-2); } }catch(e){}
       h+='<div style="border-bottom:1px solid var(--bd);padding:8px 0">'+
-         '<div style="font-weight:600">'+esc(r.byName||r.byEmail||"?")+' <span class="pay-sub" style="font-weight:400">· '+when+'</span></div>'+
+         '<div style="font-weight:600">'+esc(userLabel(r.byEmail, r.byName))+' <span class="pay-sub" style="font-weight:400">· '+when+'</span></div>'+
          '<ul style="margin:4px 0 0 0;padding-left:18px">'+
          (r.changes||[]).map(function(c){ return '<li>'+esc(c)+'</li>'; }).join('')+
          '</ul></div>';
@@ -3439,22 +3451,25 @@ var wsel = {}, uidCounter = 0, parts = [], usdRate = 44.1;
 var wPayments = [];   // оплати клієнта по роботах (рядки з датою/коментарем, грн або $)
 var currentUser = null, currentUserName = "";
 var DEFAULT_DB_PRICES = null;
+// Підписи акаунтів (історія змін, шапки). Старі записи історії теж показуються новими іменами (по email).
+var USER_NAMES = {
+  "broslav.b@gmail.com": "Брослав (адмін)",
+  "icars.in.ua@gmail.com": "Марченко (координатор)",
+  "icars.in.ua2@gmail.com": "Менеджер ЗЧ"
+};
+function userLabel(email, fallback){ return (email && USER_NAMES[email]) || fallback || email || "?"; }
 
 // ── AUTH ─────────────────────────────────────────────────────────────────────
 auth.onAuthStateChanged(function(user) {
   if (user) {
     currentUser = user;
-    var nameMap = {
-      "broslav.b@gmail.com": "Брослав (адмін)",
-      "icars.in.ua@gmail.com": "Майстер",
-      "icars.in.ua2@gmail.com": "Manager"
-    };
-    currentUserName = nameMap[user.email] || user.displayName || user.email.split("@")[0];
+    currentUserName = USER_NAMES[user.email] || user.displayName || user.email.split("@")[0];
     document.getElementById("user-name").textContent = currentUserName;
     document.getElementById("login-screen").style.display = "none";
     document.getElementById("app-screen").style.display = "block";
     // Посадка на Головну — плитки розділів за правами
     setTimeout(function(){ try{ switchTab("home", document.getElementById("tab-home-btn")); }catch(e){} }, 100);
+    setTimeout(function(){ try{ cgReopen(); }catch(e){} }, 900);   // повернутись туди, де були до автооновлення
     // Show settings tab and role badge for admin
     if (ADMINS.indexOf(user.email) >= 0) {
       var cfgBtn = document.getElementById("tab-cfg-btn");
@@ -3700,6 +3715,247 @@ function snapOf(m){ return m==="works"?worksSnapshot():m==="parts"?partsSnapshot
 function takeSnap(m){ SNAP[m]=snapOf(m); }
 function isTabDirty(m){ return ["works","parts","service"].indexOf(m)>=0 && SNAP[m]!==snapOf(m); }
 
+// ── ЗАХИСТ ВІД ПЕРЕЗАПИСУ (2026-12-04) ───────────────────────────────────────
+// 04.12 стара вкладка (відкрита напередодні) зберегла свою застарілу версію ЗЧ
+// поверх заповненої — все зникло. Тепер:
+//  • при відкритті форми запамʼятовуємо «підпис» вмісту документа (CG[kind].sig);
+//  • збереження — транзакцією: вміст у базі змінився після відкриття → НЕ пишемо,
+//    показуємо хто/коли і пропонуємо завантажити актуальну версію;
+//  • оплати і статус, змінені збоку (Каса, швидкі оплати, архівація), зливаються
+//    автоматично — вони не конфлікт;
+//  • живий onSnapshot: чужа зміна → плашка «змінено: X · ⟳ Оновити».
+var CG = {works:null, parts:null, service:null};
+var CG_SID = "t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+var CG_FIELDS = {
+  works:["car","vin","client","phone","org","date","discKuz","discSlu","discBez","malType","malCoord","malActualUAH","bodyman","credit","works"],
+  parts:["car","vin","client","phone","org","date","disc","coord","mgrPct","blocks"],
+  service:["car","vin","client","phone","org","date","disc","discW","coord","mgrPct","malActual","parts","works"]
+};
+// Канонічний JSON: ключі по алфавіту, порожні (null/undefined/"") відкидаються
+function cgCanon(v){
+  if(v===null || v===undefined) return "null";
+  if(typeof v==="number") return isFinite(v) ? String(v) : "null";
+  if(typeof v==="boolean") return v ? "true" : "false";
+  if(typeof v==="string") return JSON.stringify(v);
+  if(typeof v.toMillis==="function") return '"ts:'+v.toMillis()+'"';
+  if(v instanceof Date) return '"ts:'+v.getTime()+'"';
+  if(Array.isArray(v)) return "["+v.map(cgCanon).join(",")+"]";
+  if(typeof v==="object"){
+    var ks=Object.keys(v).filter(function(k){ var x=v[k]; return x!==undefined && x!==null && x!=="" && typeof x!=="function"; }).sort();
+    return "{"+ks.map(function(k){ return JSON.stringify(k)+":"+cgCanon(v[k]); }).join(",")+"}";
+  }
+  return "null";
+}
+function cgSig(kind, r){ var o={}; (CG_FIELDS[kind]||[]).forEach(function(k){ o[k]=r?r[k]:null; }); return cgCanon(o); }
+function cgNewTok(){ return CG_SID+"."+Date.now().toString(36); }
+function cgWhen(d){
+  if(!d) return "";
+  try{ return ("0"+d.getDate()).slice(-2)+"."+("0"+(d.getMonth()+1)).slice(-2)+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); }catch(e){ return ""; }
+}
+function cgWhoOf(s){
+  return { by:userLabel(s.masterEmail, s.masterName||""), at:(s.updatedAt && s.updatedAt.toDate) ? s.updatedAt.toDate() : null };
+}
+// Почати стежити за документом, відкритим у формі kind (r — дані з бази ДО будь-яких правок)
+function cgTrack(kind, id, r, tok){
+  cgUntrack(kind);
+  var st = CG[kind] = { id:id, sig:cgSig(kind, r), status:r.status||"",
+    pays:JSON.parse(JSON.stringify(r.payments||[])), tok:tok||r.saveTok||"", pendTok:tok||"", echo:!tok,
+    foreign:null, at:new Date(), unsub:null, force:false };
+  try{
+    st.unsub = db.collection("calculations").doc(id).onSnapshot({includeMetadataChanges:false}, function(d){ cgOnSnap(kind, id, d); },
+      function(e){ console.warn("cg onSnapshot:", e && e.message); });
+  }catch(e){ console.warn("cg track:", e); }
+}
+function cgUntrack(kind){
+  var st=CG[kind];
+  if(st && st.unsub){ try{ st.unsub(); }catch(e){} }
+  CG[kind]=null; cgBanner();
+}
+function cgOnSnap(kind, id, d){
+  var st=CG[kind]; if(!st || st.id!==id) return;
+  if(d.metadata && (d.metadata.hasPendingWrites || d.metadata.fromCache)) return;
+  if(!d.exists){ st.foreign={gone:true}; cgBanner(); return; }
+  var s=d.data(), sig=cgSig(kind, s);
+  // відлуння нашого ж збереження — це і є нова база (точне представлення з сервера)
+  if(st.pendTok && s.saveTok===st.pendTok && !st.echo){ st.sig=sig; st.echo=true; st.foreign=null; cgBanner(); return; }
+  if(sig===st.sig){ if(st.foreign && !st.foreign.gone){ st.foreign=null; cgBanner(); } return; }
+  st.foreign=cgWhoOf(s); cgBanner();
+}
+function cgBanner(){
+  var el=document.getElementById("cg-banner"); if(!el) return;
+  var k=CURRENT_TAB, st=(k && CG[k]) ? CG[k] : null;
+  if(!st || !st.foreign){ el.style.display="none"; el.innerHTML=""; return; }
+  var f=st.foreign;
+  var txt = f.gone ? "Цю калькуляцію <b>видалено з бази</b>."
+    : "Цю калькуляцію щойно змінено в іншому місці: <b>"+escH(f.by||"?")+"</b>"+(f.at?" · "+cgWhen(f.at):"")+
+      ". У вашій вкладці — <b>стара версія</b> (відкрита "+cgWhen(st.at)+"); зберегти поверх не вийде.";
+  el.innerHTML='<span style="font-size:18px">⚠</span><span>'+txt+'</span>'+
+    (f.gone?'':'<button class="cg-btn" onclick="cgReload(\''+k+'\')">⟳ Оновити з бази</button>')+
+    '<button class="cg-x" title="Сховати" onclick="document.getElementById(\'cg-banner\').style.display=\'none\'">×</button>';
+  el.style.display="flex";
+}
+function cgReload(kind){
+  var st=CG[kind]; if(!st) return;
+  if(isTabDirty(kind) && !confirm("Ваші НЕЗБЕРЕЖЕНІ правки в цій вкладці буде втрачено.\nЗавантажити актуальну версію з бази?")) return;
+  takeSnap(kind); loadRec(st.id);
+}
+// Злиття «бокових» змін: оплати (Каса/швидкі оплати/видалення операції) і статус (архівація)
+function cgPayKey(p){ return (p && p.id) ? ("id:"+p.id) : ("c:"+cgCanon(p)); }
+function cgMergeSide(st, s, rec){
+  var B={}, S={}, seen={}, out=[], ch=false;
+  (st.pays||[]).forEach(function(p){ B[cgPayKey(p)]=p; });
+  (s.payments||[]).forEach(function(p){ S[cgPayKey(p)]=p; });
+  (rec.payments||[]).forEach(function(p){
+    var k=cgPayKey(p); seen[k]=1;
+    var mine = !B[k] || cgCanon(p)!==cgCanon(B[k]);       // додано/змінено в цій вкладці
+    if(B[k] && !S[k] && !mine){ ch=true; return; }          // видалено збоку
+    if(B[k] && S[k] && !mine && cgCanon(S[k])!==cgCanon(B[k])){ out.push(S[k]); ch=true; return; } // змінено збоку
+    out.push(p);
+  });
+  (s.payments||[]).forEach(function(p){ var k=cgPayKey(p); if(!B[k] && !seen[k]){ out.push(p); ch=true; } }); // додано збоку
+  var status = rec.status;
+  if((s.status||"")!==(st.status||"") && (rec.status||"")===(st.status||"") && s.status) status = s.status;
+  return { payments: ch ? JSON.parse(JSON.stringify(out)) : rec.payments, paysChanged:ch, status:status, statusChanged:status!==rec.status };
+}
+// Перенести злиті оплати/статус у форму
+function cgApplyMerged(kind, m){
+  if(m.paysChanged){
+    var arr=JSON.parse(JSON.stringify(m.payments));
+    if(kind==="parts"){ pmPayments=arr; pmRenderPayments(); pmUpdateSummary(); }
+    else if(kind==="service"){ soPayments=arr; soRenderPayments(); soUpdateSummary(); }
+    else { wPayments=arr; wRenderPayments(); wRecalc(); }
+  }
+  if(m.statusChanged){
+    var sel=document.getElementById(kind==="parts"?"pm-status":kind==="service"?"so-status":"w-status");
+    if(sel) sel.value=m.status;
+  }
+  if(m.paysChanged || m.statusChanged)
+    showToast("Підтягнуто зміни з бази: "+(m.paysChanged?"оплати":"")+(m.paysChanged&&m.statusChanged?" + ":"")+(m.statusChanged?"статус":""));
+}
+// Збереження відкритого документа з перевіркою. onOk() — після успіху; onFail(err|null) — помилка/конфлікт.
+function cgUpdate(kind, docId, rec, onOk, onFail){
+  var ref=db.collection("calculations").doc(docId);
+  var st=CG[kind];
+  if(!st || st.id!==docId){   // не мало б статися: документ відкрито в обхід loadRec — без бази перевірити нічим
+    console.warn("cgUpdate: немає базового знімка для", kind, docId);
+    cgTrack(kind, docId, rec, null);
+    st=CG[kind]; st.force=true;
+  }
+  if(st.busy){ showToast("Зберігається..."); return; }
+  var tok=cgNewTok(), conflict=null, merged=null, forced=st.force, forcedOver=null;
+  st.pendTok=tok; st.echo=false; st.busy=true;
+  db.runTransaction(function(tx){
+    return tx.get(ref).then(function(d){
+      conflict=null; merged=null; forcedOver=null;
+      if(!d.exists){ conflict={gone:true}; return; }
+      var s=d.data();
+      if(cgSig(kind, s)!==st.sig){
+        if(!forced){ conflict=cgWhoOf(s); return; }
+        forcedOver=cgWhoOf(s);
+      }
+      merged=cgMergeSide(st, s, rec);
+      var out=Object.assign({}, rec, {payments:merged.payments, status:merged.status,
+        updatedAt:firebase.firestore.FieldValue.serverTimestamp(), saveTok:tok, savedSid:CG_SID});
+      if(kind==="works" && merged.paysChanged) out.pp=paySumUAH(merged.payments);
+      tx.update(ref, out);
+    });
+  }).then(function(){
+    st.force=false; st.busy=false;
+    if(conflict){ st.pendTok=""; st.echo=true; if(onFail) onFail(null); cgConflict(kind, docId, conflict); return; }
+    rec.payments=merged.payments; rec.status=merged.status;
+    if(kind==="works" && merged.paysChanged) rec.pp=paySumUAH(merged.payments);
+    if(!st.echo) st.sig=cgSig(kind, rec);
+    st.tok=tok; st.status=rec.status||""; st.pays=JSON.parse(JSON.stringify(rec.payments||[]));
+    st.foreign=null; cgBanner();
+    cgApplyMerged(kind, merged);
+    if(forcedOver){
+      try{ db.collection("edit_log").add({ calcId:docId, type:rec.type||"", car:rec.car||"", vin:rec.vin||"",
+        byEmail:currentUser?currentUser.email:"", byName:currentUserName||"", at:firebase.firestore.FieldValue.serverTimestamp(),
+        isNew:false, changes:["⚠ ПРИМУСОВО записано поверх змін ("+(forcedOver.by||"?")+(forcedOver.at?" · "+cgWhen(forcedOver.at):"")+")"] }); }catch(e){}
+    }
+    if(onOk) onOk();
+  }).catch(function(e){ st.force=false; st.busy=false; st.pendTok=""; st.echo=true; if(onFail) onFail(e||{message:"?"}); });
+}
+function cgConflict(kind, docId, c){
+  var st=CG[kind]; if(st) st.foreign=c; cgBanner();
+  if(c.gone){ alert("⛔ НЕ ЗБЕРЕЖЕНО: цю калькуляцію видалено з бази."); return; }
+  var msg="⛔ НЕ ЗБЕРЕЖЕНО — калькуляцію вже змінено в іншому місці.\n\n"+
+    "Останнє збереження: "+(c.by||"?")+(c.at?" · "+cgWhen(c.at):"")+"\n"+
+    "Ваша вкладка відкрита "+(st?cgWhen(st.at):"раніше")+" і містить СТАРУ версію.\n"+
+    "Якби зберегти зараз — чужі зміни зникли б.\n\n"+
+    "OK — завантажити актуальну версію з бази\n      (незбережені правки цієї вкладки буде втрачено — за потреби спершу перепишіть їх)\n"+
+    "Скасувати — лишитись у формі";
+  if(confirm(msg)){ takeSnap(kind); loadRec(docId); return; }
+  if(isAdmin() && confirm("Адмін: ПРИМУСОВО записати вашу версію поверх?\n\nЗміни, які "+(c.by||"інший користувач")+" зробив після відкриття цієї вкладки, буде ВТРАЧЕНО.")){
+    if(st) st.force=true;
+    if(kind==="parts") pmSave(); else if(kind==="service") soSave(); else saveW();
+  }
+}
+
+// ── АВТООНОВЛЕННЯ ДАВНО ВІДКРИТОЇ ВКЛАДКИ ────────────────────────────────────
+// Сторінка відкрита понад 2 год або з учорашнього дня → перезавантажується сама
+// (свіжі дані + нова версія програми), якщо немає незбережених змін/відкритих вікон.
+// Відкрита калькуляція відкривається знову (sessionStorage ckr_reopen).
+var CG_BOOT=Date.now(), CG_BOOT_DAY=new Date().toDateString();
+var CG_STALE_MS=2*3600*1000, CG_LAST_INPUT=Date.now(), CG_HIDDEN_AT=0, CG_STALE_WARNED=false;
+["keydown","mousedown","touchstart","wheel"].forEach(function(ev){
+  document.addEventListener(ev, function(){ CG_LAST_INPUT=Date.now(); }, true);
+});
+function cgIsStale(){ return (Date.now()-CG_BOOT>CG_STALE_MS) || new Date().toDateString()!==CG_BOOT_DAY; }
+function cgBusy(){
+  if(isSaving || pmIsSaving) return "saving";
+  if(CURRENT_TAB==="settings" || CURRENT_TAB==="svcprices" || CURRENT_TAB==="presets") return "settings";   // редактори цін — без автооновлення
+  if(["works","parts","service"].some(function(m){ return isTabDirty(m); })) return "dirty";
+  var mods=document.querySelectorAll('[id$="-modal"], .pay-modal');
+  for(var i=0;i<mods.length;i++){ try{ if(mods[i].getClientRects().length>0) return "modal"; }catch(e){} }   // видиме відкрите вікно
+  var ae=document.activeElement;
+  if(ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type!=="checkbox" && ae.type!=="radio" && ae.value && document.visibilityState==="visible") return "typing";
+  return "";
+}
+function cgStaleTick(fromShow){
+  if(!currentUser || !cgIsStale()) return;
+  var busy=cgBusy();
+  var sb=document.getElementById("cg-stale");
+  if(busy){
+    if(busy==="dirty" && sb && sb.style.display!=="flex"){
+      sb.innerHTML='<span style="font-size:17px">🕒</span><span>Сторінка відкрита з '+cgWhen(new Date(CG_BOOT))+' — дані могли застаріти. <b>Збережіть зміни</b> — після цього сторінку буде оновлено автоматично.</span>'+
+        '<button class="cg-x" title="Сховати" onclick="this.parentNode.style.display=\'none\'">×</button>';
+      sb.style.display="flex"; CG_STALE_WARNED=true;
+    }
+    return;
+  }
+  if(CG_STALE_WARNED){ cgStashAndReload(); return; }   // попереджали «збережіть — і оновиться»: зміни збережено
+  var hidden=document.visibilityState==="hidden";
+  var idle=Date.now()-CG_LAST_INPUT;
+  // повернулись на вкладку / вкладка у фоні ≥2 хв / на екрані, але ніхто не працює ≥10 хв
+  if(fromShow || (hidden && CG_HIDDEN_AT && Date.now()-CG_HIDDEN_AT>120000) || (!hidden && idle>600000)) cgStashAndReload();
+}
+function cgStashAndReload(){
+  try{
+    var a=document.querySelector(".tab.active");
+    var o={t:Date.now(), tab:CURRENT_TAB||"", btn:a?a.id:"", id:""};
+    if(CURRENT_TAB==="works") o.id=currentDocId||"";
+    else if(CURRENT_TAB==="parts") o.id=pmCurrentDocId||"";
+    else if(CURRENT_TAB==="service") o.id=soCurrentDocId||"";
+    sessionStorage.setItem("ckr_reopen", JSON.stringify(o));
+  }catch(e){}
+  location.reload();
+}
+function cgReopen(){
+  var o=null;
+  try{ o=JSON.parse(sessionStorage.getItem("ckr_reopen")||"null"); sessionStorage.removeItem("ckr_reopen"); }catch(e){}
+  if(!o || Date.now()-o.t>15*60*1000) return;
+  if(o.id){ loadRec(o.id); return; }
+  if(o.tab==="works"||o.tab==="parts"||o.tab==="service"||!o.btn||o.btn==="tab-home-btn"||o.btn==="tab-cfg-btn") return;
+  var b=document.getElementById(o.btn);
+  if(b && b.style.display!=="none"){ try{ b.click(); }catch(e){} }
+}
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState==="hidden"){ CG_HIDDEN_AT=Date.now(); return; }
+  CG_HIDDEN_AT=0; cgStaleTick(true);
+});
+setInterval(function(){ cgStaleTick(false); }, 60000);
+
 function switchTab(t, el) {
   // Захист прав: без доступу — не відкривати вкладку
   if(t==="pay" && !can("pay")){ showToast("Немає доступу до Зарплати"); return; }
@@ -3745,6 +4001,7 @@ function switchTab(t, el) {
   if (t === "settings") { initDefaultPrices(); renderSettingsContent(); }
   if (t === "svcprices") { soRenderPricesEditor(); }
   if (t === "presets") { renderPresetsEditor(); }
+  cgBanner();
 }
 
 function toggleRBlock(id) { document.getElementById(id).classList.toggle("collapsed"); }
@@ -4357,6 +4614,7 @@ function wUpdateHiddenBtn(){
 }
 
 function clearW(){
+  cgUntrack("works");
   wsel={};uidCounter=0;
   CALC_PH.works=""; calcPhotoRender("works");
   orgClear("w");
@@ -4443,14 +4701,15 @@ function saveW(){
   // Save to Firestore — update if exists, create if new
   var col = db.collection("calculations");
   if (currentDocId) {
-    col.doc(currentDocId).update(Object.assign({updatedAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(){ wCashMarkLinked(); wParkMarkLinked(); wPaintMarkLinked(); takeSnap("works");
-        wSyncCoordExt(currentDocId, rec); payPushCashOps(currentDocId, wPayments, car, vin, "Роботи"); showToast("Оновлено: "+car); })
-      .catch(function(e){ showToast("Помилка: "+e.message); });
+    isSaving = true;
+    cgUpdate("works", currentDocId, rec, function(){ isSaving=false; wCashMarkLinked(); wParkMarkLinked(); wPaintMarkLinked(); takeSnap("works");
+        wSyncCoordExt(currentDocId, rec); payPushCashOps(currentDocId, wPayments, car, vin, "Роботи"); showToast("Оновлено: "+car); },
+      function(e){ isSaving=false; if(e) showToast("Помилка: "+e.message); });
   } else {
     isSaving = true;
-    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(docRef){ currentDocId=docRef.id; isSaving=false; wCashMarkLinked(); wParkMarkLinked(); wPaintMarkLinked(); takeSnap("works");
+    var wTok=cgNewTok();
+    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp(), saveTok:wTok, savedSid:CG_SID},rec))
+      .then(function(docRef){ currentDocId=docRef.id; isSaving=false; cgTrack("works", docRef.id, rec, wTok); wCashMarkLinked(); wParkMarkLinked(); wPaintMarkLinked(); takeSnap("works");
         wSyncCoordExt(currentDocId, rec); payPushCashOps(currentDocId, wPayments, car, vin, "Роботи"); showToast("Збережено: "+car); })
       .catch(function(e){ isSaving=false; showToast("Помилка збереження: "+e.message); });
   }
@@ -5532,6 +5791,7 @@ function loadRec(id){
     if(!doc.exists)return;
     var r=doc.data();
     if(r.type==="works"){
+      cgTrack("works", id, r);   // база для захисту від перезапису (до будь-яких правок)
       currentDocId = id;
       wsel={};uidCounter=0;
       // ВАЖЛИВО: зберігаємо оригінальний uid роботи, а не перегенеровуємо його.
@@ -8527,6 +8787,8 @@ function pmRenderPayments(){
 function pmRecalc(){ pmRender(); }
 
 function pmClear(){
+  cgUntrack("parts");
+  var prb=document.getElementById("pm-restore-box"); if(prb){ prb.style.display="none"; prb.innerHTML=""; }
   pmLogSnap = null;
   CALC_PH.parts=""; calcPhotoRender("parts");
   orgClear("pm");
@@ -8611,12 +8873,12 @@ function pmSave(){
   pmIsSaving = true;
   var col = db.collection("calculations");
   if(pmCurrentDocId){
-    col.doc(pmCurrentDocId).update(Object.assign({updatedAt:firebase.firestore.FieldValue.serverTimestamp()}, rec))
-      .then(function(){ pmIsSaving=false; pmMarkCashLinked(); takeSnap("parts"); pmLogSnap=logCalcChange(pmCurrentDocId, rec, pmLogSnap, false)||pmLogSnap; payPushCashOps(pmCurrentDocId, pmPayments, car, vin, "Запчастини"); showToast("Оновлено: "+car); })
-      .catch(function(e){ pmIsSaving=false; showToast("Помилка: "+e.message); });
+    cgUpdate("parts", pmCurrentDocId, rec, function(){ pmIsSaving=false; pmMarkCashLinked(); takeSnap("parts"); pmLogSnap=logCalcChange(pmCurrentDocId, rec, pmLogSnap, false)||pmLogSnap; payPushCashOps(pmCurrentDocId, pmPayments, car, vin, "Запчастини"); showToast("Оновлено: "+car); },
+      function(e){ pmIsSaving=false; if(e) showToast("Помилка: "+e.message); });
   } else {
-    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp()}, rec))
-      .then(function(docRef){ pmCurrentDocId=docRef.id; pmIsSaving=false; pmMarkCashLinked(); takeSnap("parts"); pmLogSnap=logCalcChange(pmCurrentDocId, rec, null, true); payPushCashOps(pmCurrentDocId, pmPayments, car, vin, "Запчастини"); showToast("Збережено: "+car); })
+    var pmTok=cgNewTok();
+    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp(), saveTok:pmTok, savedSid:CG_SID}, rec))
+      .then(function(docRef){ pmCurrentDocId=docRef.id; pmIsSaving=false; cgTrack("parts", docRef.id, rec, pmTok); pmMarkCashLinked(); takeSnap("parts"); pmLogSnap=logCalcChange(pmCurrentDocId, rec, null, true); payPushCashOps(pmCurrentDocId, pmPayments, car, vin, "Запчастини"); showToast("Збережено: "+car); })
       .catch(function(e){ pmIsSaving=false; showToast("Помилка: "+e.message); });
   }
 }
@@ -8711,6 +8973,7 @@ function pmMarkCashLinked(){
 }
 
 function pmLoadFromRecord(r, docId){
+  cgTrack("parts", docId, r);   // база для захисту від перезапису (до будь-яких правок)
   pmCurrentDocId = docId;
   calcPhotoSet("parts", docId, r.vin||"", r.carPhoto||"");
   pmLogSnap = calcSnapshotForLog(r);   // базовий знімок для журналу змін
@@ -8745,6 +9008,218 @@ function pmLoadFromRecord(r, docId){
   takeSnap("parts");
   pmPullCashExpenses(r.car||"", r.vin||"");   // підтягнути витрати з каси по цьому авто
   pmCheckCancellations();                     // попередження про скасовані замовлення
+  pmRestoreOffer();                           // ТИМЧАСОВО: відновлення з PDF (04.12)
+}
+
+// ── ТИМЧАСОВО (04.12.2026): відновлення затертої калькуляції ЗЧ з PDF ────────
+// Стан 03.12 ~15:09 (сума 250 173 грн зі знижкою «max»), затертий старою вкладкою
+// 04.12 09:14. Кнопка — лише адміну і лише в цій калькуляції. Назви, обрізані
+// в PDF, уточнюються з історії змін (edit_log); коди/посилання/ТТН/ФПЗ — з того,
+// що лишилось у документі. Нічого не пише сама: перевірити → «Зберегти».
+// ВИДАЛИТИ після відновлення.
+var PMR_VIN_H=3788285981, PMR_TOTAL=250173;   // VIN у коді не зберігаємо — лише хеш
+function pmrHash(v){ var x=5381; for(var i=0;i<v.length;i++) x=(Math.imul(x,33)^v.charCodeAt(i))>>>0; return x; }
+function pmrVin(){ return ((document.getElementById("pm-vin")||{}).value||"").toUpperCase().trim(); }
+var PMR_HDR={car:"2022 LAND ROVER Range Rover Sport MHEV", date:"2026-11-26", status:"in_work", coord:"anikin", disc:"max"};   // клієнт/телефон — з інших калькуляцій авто (не в коді)
+// [назва, к-ть, наявність, закупка, статус, варіанти]  ("…" у кінці — назву обрізано в PDF)
+var PMR_BLOCKS={
+  kuz:[
+    ["Переднее Крыло В Правая сторона",1,"avail_orig_new",0,"client_wait",[["Переднее Крыло В Правая сторона (якісний)",1,"avail_analog_new",9500,"check"]]],
+    ["Кронштейн КреплениЯ Крыла Категория В Правая сторо…",1,"avail_orig_used",1200,"check"],
+    ["Кронштейн КреплениЯ Крыла Нижний Правая сторона",1,"avail_orig_used",2450,"check"]],
+  pid:[
+    ["БаЧок ОмывателЯ Лобового Стекла",1,"avail_orig_used",4200,"check"],
+    ["Канал для отработанного воздуха Правая сторона",1,"avail_orig_used",2500,"check"],
+    ["Решетка канала для отработ.воздуха *??",2,"",0,"error"],
+    ["НаправлЯющаЯ Воздуховод для отработанного воздух…",1,"avail_orig_new",1300,"check"],
+    ["пр Кронштейн КреплениЯ Крыла Пластик",1,"avail_orig_used",1900,"check"]],
+  sus:[
+    ["Колесный диск 22 X 9,5 дюймов, Style 1, с глянцем",1,"",0,"error"],
+    ["Резина 275 40 22 (ironman move gen2)",1,"",0,"dash"],
+    ["Амортизатор передній правий",1,"avail_orig_used",14000,"check",[["Амортизатор передній правий",1,"avail_orig_new",0,"client_wait"]]],
+    ["Ричаг передній правий LEMFORDER",1,"avail_analog_new",7300,"check"],
+    ["Ричаг передній правий задній LEMFORDER",1,"avail_analog_new",4700,"check"],
+    ["Стійка стабілізатора передня права",1,"avail_orig_new",0,"client_wait",[["Стійка стабілізатора передня права MEYLE",1,"avail_analog_new",1100,"check"]]],
+    ["Наконечник рульової тяги правий LEMFORDER",1,"",2000,"check"],
+    ["Поворотний кулак (цапфа) в зборі, новий оригінал",1,"avail_orig_new",31000,"check"],
+    ["Рульова тяга права LEMFORDER",1,"avail_analog_new",1150,"check"],
+    ["Ступічний пітшипник передній правий",1,"",0,"error"]],
+  b_front:[
+    ["Бампер передній (скорлупа) 360 Parking Aid",1,"avail_orig_used",22000,"check"],
+    ["Доставка бамперу, габарит, корекція по факту",1,"",3600,"check"],
+    ["В сборе? Крышка букс.проуш. - Corris Dynamic",1,"avail_orig_used",8000,"check"],
+    ["РЕМОНТ Решетка Бампера Правая сторона *???",1,"",500,"check"],
+    ["Кронштейн КреплениЯ Бампера Правая сторона",1,"avail_orig_new",1000,"check"],
+    ["Губа передня права",1,"",2600,"check"],
+    ["Повітрявід правий гальм",1,"avail_analog_new",5000,"check"],
+    ["Ламель центральна (дефлектор) кришки",1,"",0,"error"],
+    ["Дефлектор правий?? нижній",1,"avail_analog_new",2100,"check"]],
+  b_rear:[],
+  front_panel:[
+    ["Радіатор додатковий, правий NISSENS",1,"avail_analog_new",3900,"check"],
+    ["Рамка радіатора?",1,"",0,"dash"]],
+  safety:[
+    ["Подушка безпеки керма, зі строчкою, відновлення",1,"",6980,"check"],
+    ["Ремінь безпеки, водія, відновлення",1,"",3242,"check"],
+    ["Ремінь безпеки пасажира задній, правий, відновлення",1,"",2026,"check"],
+    ["Парктронік передній правий",1,"avail_orig_used",2500,"check"],
+    ["ущільнювальне кільце датчика",1,"avail_orig_new",90,"check"]],
+  moldings:[
+    ["Молдинг Крыла Правая сторона??",1,"",0,"error"],
+    ["Зажим Порог",1,"avail_orig_new",100,"check"],
+    ["Локер Колесной Арки Задний элемент",1,"avail_orig_used",3300,"check"],
+    ["Зеркало Правая сторона ( Без оборудов.для преодолени…",1,"avail_orig_used",16000,"check"],
+    ["Крышка Корпуса Зеркала Правая сторона",1,"avail_analog_new",600,"check"],
+    ["Glass - Door Mirror Правая сторона Выпуклое стекло +…",1,"avail_analog_new",1500,"check"],
+    ["ИзолЯтор Переднее крыло Справа - Внутренняя сторо…",1,"avail_orig_new",1450,"check"],
+    ["Підкрилок пер частина ПП",1,"",4800,"check"]],
+  optics:[
+    ["Фара Правая сторона",1,"",34000,"check"],
+    ["ПротивотуманнаЯ Фара Правая сторона",1,"order_analog_new",2710,"check"]],
+  consumables:[
+    ["Кліпси, метізи, пістони",1,"",500,"check"],
+    ["Coolant G11-12-13 + дист вода",1,"",1400,"check"],
+    ["Очисники, хімічні розчини, смазки",1,"",300,"check"],
+    ["Клейка двостороння стрічка 3М™ VHB",1,"",90,"check"]],
+  service:[
+    ["Олива моторна, capacity ..L",1,"",0,"dash"],
+    ["Фільтр масляний",1,"",0,"dash"],
+    ["Фільтр повітряний",1,"",0,"dash"],
+    ["Фільтр салонний",1,"",0,"check"]]
+};
+// якщо в історії повної назви не знайдеться
+var PMR_COMPLETE={"сторо":"сторона","воздух":"воздуха"};
+
+function pmRestoreOffer(){
+  var box=document.getElementById("pm-restore-box"); if(!box) return;
+  if(!isAdmin() || !pmCurrentDocId || pmrHash(pmrVin())!==PMR_VIN_H){ box.style.display="none"; box.innerHTML=""; return; }
+  box.innerHTML='<b>♻ Відновлення з PDF</b> — ЗЧ цього авто затерто старою вкладкою 04.12 09:14. '+
+    'Кнопка заповнить форму станом з PDF (03.12, 250 173 грн, знижка max); нічого не запише, доки не натиснете «Зберегти». '+
+    '<button class="cg-btn" style="margin-left:8px" onclick="pmRestoreRun()">♻ Відновити з PDF</button>';
+  box.style.display="block";
+}
+
+function pmRestoreRun(){
+  if(!isAdmin() || !pmCurrentDocId || pmrHash(pmrVin())!==PMR_VIN_H) return;
+  var PMR_VIN=pmrVin();
+  if(!confirm("Заповнити форму ЗЧ станом з PDF (03.12, 250 173 грн)?\n\nПоточний вміст форми буде замінено. У базу нічого не пишеться, доки не натиснете «Зберегти».\n\nПЕРЕД цим: попросіть усіх закрити/перезавантажити старі вкладки з цим авто.")) return;
+  var docId=pmCurrentDocId;
+  var logP=db.collection("edit_log").where("calcId","==",docId).limit(500).get()
+    .catch(function(e){ console.warn("edit_log:", e.message); return null; });
+  var cashP=db.collection("cash_operations").where("vin","==",PMR_VIN).get()
+    .catch(function(e){ console.warn("cash:", e.message); return null; });
+  var calcP=db.collection("calculations").where("vin","==",PMR_VIN).get()
+    .catch(function(e){ console.warn("calcs:", e.message); return null; });
+  Promise.all([logP, cashP, calcP]).then(function(res){
+    var cl={client:"", phone:""};   // клієнт і телефон — з калькуляції Робіт/ТО цього авто
+    if(res[2]) res[2].forEach(function(d){ if(d.id===docId) return; var x=d.data();
+      if(!cl.client && x.client) cl.client=x.client; if(!cl.phone && x.phone) cl.phone=x.phone; });
+    pmRestoreApply(docId, res[0], res[1], cl);
+  })
+    .catch(function(e){ alert("Помилка відновлення: "+(e&&e.message)); });
+}
+
+function pmRestoreApply(docId, logSnap, cashSnap, cl){
+  cl=cl||{};
+  if(pmCurrentDocId!==docId) return;
+  var cutoff=new Date(2026,11,4,0,0,0).getTime();   // історія до 04.12 (затирання — 04.12 09:14)
+  var lbl2val={}; PM_STATUSES.forEach(function(s){ lbl2val[s.label]=s.val; });
+  // 1) Історія: повні назви, останні закупки/статуси по назві
+  var rows=[];
+  if(logSnap) logSnap.forEach(function(d){ var x=d.data(); var t=x.at&&x.at.toMillis?x.at.toMillis():0; if(t && t<cutoff) rows.push({t:t, ch:x.changes||[]}); });
+  rows.sort(function(a,b){ return a.t-b.t; });
+  var logNames=[], logBuy={}, logSt={};
+  function addName(n){ n=(n||"").trim(); if(!n) return; var i=logNames.indexOf(n); if(i>=0) logNames.splice(i,1); logNames.push(n); }
+  rows.forEach(function(r){ r.ch.forEach(function(c){
+    var m=/^➕ Додано: (.*?)(?: · закупка ([\d.]+))?$/.exec(c);
+    if(m){ addName(m[1]); if(m[2]) logBuy[m[1].trim()]=parseFloat(m[2]); return; }
+    m=/^✏ (.*?): (?=назва «|к-ть |закупка |статус )(.*)$/.exec(c);
+    if(m){
+      var nm=m[1].trim(); addName(nm);
+      var rn=/назва «(.*?)»→«(.*?)»/.exec(m[2]); if(rn){ addName(rn[2]); nm=rn[2].trim(); }
+      var bz=/закупка [\d.]+→([\d.]+)/.exec(m[2]); if(bz) logBuy[nm]=parseFloat(bz[1]);
+      var sz=/статус .*?→(.*?)(?:, (?:назва|к-ть|закупка) |$)/.exec(m[2]); if(sz && lbl2val[sz[1]]!==undefined) logSt[nm]=lbl2val[sz[1]];
+    }
+  }); });
+  // 2) Що лишилось у документі (затерта версія) — коди, посилання, ТТН, ФПЗ, id
+  var docItems=[];
+  PM_BLOCKS.forEach(function(b){ (b.items||[]).forEach(function(it){ docItems.push(it); (it.variants||[]).forEach(function(v){ docItems.push(v); }); }); });
+  var used={};
+  function findDoc(name){
+    for(var i=0;i<docItems.length;i++){ var it=docItems[i]; if(!used[it.id] && (it.name||"").trim()===name){ used[it.id]=1; return it; } }
+    return null;
+  }
+  var resolved=0, kept=0;
+  function fullName(n){
+    if(n.slice(-1)!=="…") return n;
+    var p=n.slice(0,-1), best="";
+    docItems.map(function(x){ return (x.name||"").trim(); }).concat(logNames).forEach(function(c){ if(c.indexOf(p)===0 && c.length>p.length) best=c; });
+    if(best){ resolved++; return best; }
+    for(var k in PMR_COMPLETE){ if(p.slice(-k.length)===k) return p.slice(0,-k.length)+PMR_COMPLETE[k]; }
+    return p;
+  }
+  function priceOf(buy, mt, qty){ return Math.round(buy*pmMarkup(buy, mt||"auto")*(qty||1)); }
+  function mk(row, isVar){
+    var name=fullName(row[0]), qty=row[1], avail=row[2], buy=row[3], st=row[4];
+    var d=findDoc(name), it;
+    if(d){ it=JSON.parse(JSON.stringify(d)); if(d.code||d.altCode||d.link||d.ttn) kept++; }
+    else it={id:uid(), code:"", altCode:"", supplier:"avto.pro", link:""};
+    it.name=name; it.qty=qty; it.avail=avail; it.status=st;
+    var want=buy>0?priceOf(buy,"auto",qty):0;
+    // точна закупка з історії/документа, якщо дає ту саму ціну
+    var cands=[logBuy[name], d&&d.buyPrice].filter(function(x){ return x>0; });
+    var exact=null; cands.forEach(function(c){ if(exact===null && want>0 && priceOf(c,"auto",qty)===want) exact=c; });
+    if(buy>0){ it.buyPrice=exact!==null?exact:buy; it.markupType="auto"; delete it.manualPrice; }
+    else { it.buyPrice=(st==="client_wait"&&cands.length)?cands[0]:0; if(it.markupType==="manual") it.markupType="auto"; }
+    delete it.cashMarkup;
+    if(isVar && logSt[name]!==undefined){   // статус варіантів у PDF не видно — з історії, якщо узгоджується
+      var ls=logSt[name], cl=(ls==="client_wait"||ls==="client_delivered");
+      if(st==="client_wait" ? cl : (!cl && ls!=="hidden")) it.status=ls;
+    }
+    if(!isVar){ it.variants=(row[5]||[]).map(function(v){ var x=mk(v,true); delete x.variants; return x; }); }
+    return it;
+  }
+  // рядки, підтягнуті з Каси (витрати по авто) — лишаються на своїх місцях
+  var cashKeep={}, cashN=0;
+  PM_BLOCKS.forEach(function(b){ (b.items||[]).forEach(function(it){ if(it.fromCash){ used[it.id]=1; (cashKeep[b.id]=cashKeep[b.id]||[]).push(it); cashN++; } }); });
+  pmRemoveVariantBlocks();
+  PM_BLOCKS.forEach(function(b){ var src=PMR_BLOCKS[b.id]; b.items = (src ? src.map(function(r){ return mk(r,false); }) : []).concat(cashKeep[b.id]||[]); });
+  var lost=docItems.filter(function(it){ return !used[it.id] && (it.name||"").trim(); }).map(function(it){ return it.name; });
+  // 3) Шапка
+  document.getElementById("pm-car").value=PMR_HDR.car;
+  var cE=document.getElementById("pm-client"), phE=document.getElementById("pm-phone");
+  if(!cE.value.trim() && cl.client) cE.value=cl.client;
+  if(!phE.value.trim() && cl.phone) phE.value=cl.phone;
+  document.getElementById("pm-date").value=PMR_HDR.date;
+  var stE=document.getElementById("pm-status"); if(stE) stE.value=PMR_HDR.status;
+  var coE=document.getElementById("pm-coord"); if(coE) coE.value=PMR_HDR.coord;
+  pmSetDisc(PMR_HDR.disc);
+  // 4) Оплата 33 $ від 27.11 — привʼязати до наявного приходу в Касі (без дубля)
+  var payMsg="";
+  var hasPay=(pmPayments||[]).some(function(p){ var u=payAmountUAH(p); return (p.cur==="usd"&&p.amount===33) || Math.abs(u-1490)<=2; });
+  if(hasPay) payMsg="оплата 33 $ вже є в документі — лишено як є";
+  else {
+    var op=null;
+    if(cashSnap) cashSnap.forEach(function(d){ var x=d.data(); if(!op && x.type==="+" && Math.abs((x.amount||0)-1490)<=2) op={id:d.id, x:x}; });
+    var p={amount:33, cur:"usd", rate:op?Math.round((op.x.amount/33)*10000)/10000:45.15, type:"cash", date:"2026-11-27", comment:""};
+    if(op && op.x.payId){ p.id=op.x.payId; p.src="kasa"; p.cashOpId=op.id; payMsg="оплату 33 $ привʼязано до приходу в Касі ("+(op.x.date||"")+")"; }
+    else if(op){ p.id="cp"+Date.now(); p.fromCashOpId=op.id; payMsg="оплату 33 $ привʼязано до приходу в Касі ("+(op.x.date||"")+")"; }
+    else { p.id="pp"+Date.now(); p.src="own"; payMsg="приходу 1 490 грн у Касі не знайдено — оплату 33 $ додано як «власні» (у Касу не піде)"; }
+    pmPayments=(pmPayments||[]).concat([p]);
+  }
+  pmRender(); pmRenderPayments(); pmUpdateSummary();
+  // 5) Звірка суми
+  var disc=pmDiscCode(), tot=0, n=0;
+  PM_BLOCKS.forEach(function(b){ b.items.forEach(function(it){ if(it.fromCash) return; n++; tot+=pmFinalWithDisc(pmFinalPrice(it),disc); (it.variants||[]).forEach(function(v){ n++; tot+=pmFinalWithDisc(pmFinalPrice(v),disc); }); }); });
+  alert("♻ Форму заповнено з PDF.\n\n"+
+    "Позицій: "+n+"\nСума: "+tot.toLocaleString("uk-UA")+" грн (у PDF: "+PMR_TOTAL.toLocaleString("uk-UA")+") "+(tot===PMR_TOTAL?"✓ збігається":"⚠ НЕ збігається")+"\n"+
+    "Обрізані назви уточнено з історії: "+resolved+"\n"+
+    "Коди/посилання/ТТН збережено з поточного документа: "+kept+" поз.\n"+
+    "Оплата: "+payMsg+"\n"+
+    (cashN?"Рядки з Каси (не з PDF, лишено): "+cashN+" — їх у сумі вище немає\n":"")+
+    (lost.length?"\nУ документі були позиції, яких немає в PDF (не перенесено):\n• "+lost.join("\n• ")+"\n":"")+
+    "\nПеревірте форму і натисніть «Зберегти».");
+  var box=document.getElementById("pm-restore-box"); if(box) box.innerHTML='<b>♻ Форму заповнено з PDF</b> — перевірте і натисніть «Зберегти». Сума: '+tot.toLocaleString("uk-UA")+' грн '+(tot===PMR_TOTAL?'✓':'⚠');
 }
 
 // Init parts module when tab opens
@@ -10080,17 +10555,18 @@ function soSave(){
   if(!confirmDoneIfUnpaid(rec.status, rec.totalUAH, soPayments)) return;
   var col = db.collection("calculations");
   if(soCurrentDocId){
-    col.doc(soCurrentDocId).update(Object.assign({updatedAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(){soMarkCashLinked(); soPaintMarkLinked(); soPaintTaxiMarkLinked(); takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, soLogSnap, false)||soLogSnap; payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Оновлено: "+car);})
-      .catch(function(e){showToast("Помилка: "+e.message);});
+    cgUpdate("service", soCurrentDocId, rec, function(){soMarkCashLinked(); soPaintMarkLinked(); soPaintTaxiMarkLinked(); takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, soLogSnap, false)||soLogSnap; payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Оновлено: "+car);},
+      function(e){ if(e) showToast("Помилка: "+e.message); });
   } else {
-    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp()},rec))
-      .then(function(ref){soCurrentDocId=ref.id;soMarkCashLinked();soPaintMarkLinked();soPaintTaxiMarkLinked();takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, null, true); payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Збережено: "+car);})
+    var soTok=cgNewTok();
+    col.add(Object.assign({createdAt:firebase.firestore.FieldValue.serverTimestamp(), saveTok:soTok, savedSid:CG_SID},rec))
+      .then(function(ref){soCurrentDocId=ref.id;cgTrack("service", ref.id, rec, soTok);soMarkCashLinked();soPaintMarkLinked();soPaintTaxiMarkLinked();takeSnap("service"); soLogSnap=logCalcChange(soCurrentDocId, rec, null, true); payPushCashOps(soCurrentDocId, soPayments, car, vin, "ТО/Замовлення"); showToast("Збережено: "+car);})
       .catch(function(e){showToast("Помилка: "+e.message);});
   }
 }
 
 function soLoadFromRecord(r, docId){
+  cgTrack("service", docId, r);   // база для захисту від перезапису (до будь-яких правок)
   soCurrentDocId = docId;
   calcPhotoSet("service", docId, r.vin||"", r.carPhoto||"");
   soLogSnap = calcSnapshotForLog(r);   // базовий знімок для журналу змін
@@ -10120,6 +10596,7 @@ function soLoadFromRecord(r, docId){
 }
 
 function soClear(){
+  cgUntrack("service");
   soLogSnap = null;
   CALC_PH.service=""; calcPhotoRender("service");
   orgClear("so");

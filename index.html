@@ -1087,6 +1087,27 @@ body.is-adm #pay-set-btn{display:inline-block}
 .pay-h1{font-family:var(--disp);font-size:18px;letter-spacing:2px;color:var(--blue-dark)}
 .pay-hint{font-family:'Manrope',Verdana,sans-serif;font-size:11px;color:var(--tx2);background:var(--bg3);border:1px solid var(--bd);border-radius:4px;padding:8px 12px;margin-bottom:14px;line-height:1.55}
 .pay-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:18px}
+/* Підсумки тиждень/місяць по працівниках */
+.pay-sum{background:var(--bg2);border-radius:16px;box-shadow:var(--shadow);padding:12px 16px;margin-bottom:14px;overflow-x:auto}
+.pay-sum-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pay-sum-h .pay-sum-ttl{font-family:'Manrope',sans-serif;font-size:13px;font-weight:800;letter-spacing:1px;color:var(--tx)}
+.pay-sum-nav{display:flex;align-items:center;gap:6px}
+.pay-sum-nav .btn{padding:2px 10px;font-size:14px;line-height:1}
+.pay-sum-nav .pay-sum-wk{font-family:'Manrope',sans-serif;font-size:12px;font-weight:700;color:var(--tx);min-width:150px;text-align:center}
+.pay-sum-t{width:100%;border-collapse:collapse;font-family:'Manrope',sans-serif;font-size:12px;min-width:620px}
+.pay-sum-t th{font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;padding:4px 8px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}
+.pay-sum-t th.l,.pay-sum-t td.l{text-align:left}
+.pay-sum-t th.grp{text-align:center;color:var(--tx2);border-bottom:none;padding-bottom:0}
+.pay-sum-t td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pay-sum-t td.sep,.pay-sum-t th.sep{border-left:2px solid var(--bd)}
+.pay-sum-t tbody tr{cursor:pointer}
+.pay-sum-t tbody tr:hover td{background:var(--bg3)}
+.pay-sum-t tbody tr.sel td{background:rgba(63,91,246,.08)}
+.pay-sum-t .acc{color:var(--gr);font-weight:700}
+.pay-sum-t .pd{color:var(--rd);font-weight:700}
+.pay-sum-t .nil{color:var(--tx3)}
+.pay-sum-t .fine{display:block;font-size:10px;color:var(--rd);font-weight:600}
+.pay-sum-t tfoot td{font-weight:800;border-bottom:none;border-top:2px solid var(--bd)}
 .cal-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
 .cal-nav .btn{padding:2px 12px;font-size:16px;line-height:1}
 .cal-title{font-family:var(--disp);font-size:14px;letter-spacing:1px;color:var(--blue-dark);font-weight:700;text-transform:capitalize}
@@ -2521,6 +2542,7 @@ body.hero-on .hero-pad{margin-right:40vw}
       слюсарям (СЛЮСАРНІ + БЕЗПЕКА), рихтувальникам (КУЗОВНІ). Розрахунок: <b>рихтувальники — у $</b>, <b>слюсарі й координатор — у грн</b>.
       Баланс: <b>+</b> винні працівнику, <b>−</b> аванс; прогули віднімаються.
     </div>
+    <div id="pay-sum" class="pay-sum"></div>
     <div id="pay-audit"></div>
     <div id="pay-cards" class="pay-cards"></div>
     <div id="pay-ledger"></div>
@@ -12669,12 +12691,84 @@ var PAY_SEL_WORKER = null, PAY_AC_REC = null;
 var PAY_MONTH = new Date().toISOString().slice(0,7);   // #3 — розрахунок по місяцях (YYYY-MM)
 var PAY_GIVE_KIND = "advance";
 function payMonthMatch(d){ return String(d||"").slice(0,7) === PAY_MONTH; }
-function paySetMonth(v){ PAY_MONTH = v || new Date().toISOString().slice(0,7); payRenderCards(); }
+function paySetMonth(v){ PAY_MONTH = v || new Date().toISOString().slice(0,7); paySumAlignWeek(); payRenderCards(); }
 function payMonthNav(delta){
   var p=PAY_MONTH.split("-"); var d=new Date(+p[0], +p[1]-1+delta, 1);
   PAY_MONTH = d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2);
+  paySumAlignWeek();
   payRenderCards();
 }
+
+// ── ПІДСУМКИ: тиждень (Пн–Нд, гортається ‹ ›) і обраний місяць, по працівниках ──
+// Ті самі правила, що й баланс картки (payBalance): нараховано — без сторно і без «броні»
+// (reserve); виплачено — аванси/виплати/погашення розстрочки, БЕЗ видачі розстрочки (loan).
+var PAY_SUM_OFF = 0;   // зсув тижня від поточного (0 = цей тиждень)
+function paySumMonday(off){
+  var d=new Date(); d.setHours(12,0,0,0);
+  d.setDate(d.getDate() - (d.getDay()+6)%7 + (off||0)*7);
+  return d;
+}
+function paySumWeekNav(delta){ PAY_SUM_OFF = delta===0 ? 0 : PAY_SUM_OFF+delta; paySumRender(); }
+// Змінили місяць — тиждень переходить у нього: поточний місяць → цей тиждень,
+// минулий → останній тиждень місяця, майбутній → перший
+function paySumAlignWeek(){
+  var p=PAY_MONTH.split("-"), y=+p[0], m=+p[1]-1;
+  var today=new Date(); today.setHours(12,0,0,0);
+  var first=new Date(y,m,1,12), last=new Date(y,m+1,0,12);
+  var target = today<first ? first : (today>last ? last : today);
+  var t0=paySumMonday(0), tm=new Date(target); tm.setDate(tm.getDate()-(tm.getDay()+6)%7);
+  PAY_SUM_OFF = Math.round((tm-t0)/(7*864e5));
+}
+function payPeriodSums(wid, cur, from, to){
+  var r={acc:0, paid:0, fine:0};
+  var inR=function(d){ d=String(d||""); return d>=from && d<=to; };
+  PAY_ACCRUALS.forEach(function(a){ if(a.workerId===wid && !a.void && a.type!=="reserve" && inR(a.date)) r.acc+=payNative(a,cur); });
+  PAY_PAYMENTS.forEach(function(x){ if(x.workerId===wid && !x.void && x.type!=="loan" && inR(x.date)) r.paid+=payNative(x,cur); });
+  PAY_ATTEND.forEach(function(a){ if(a.workerId===wid && a.kind==="absence" && !a.void && inR(a.date)) r.fine+=payNative(a,cur); });
+  return r;
+}
+function paySumRender(){
+  var el=document.getElementById("pay-sum"); if(!el) return;
+  var ws=PAY_WORKERS.filter(payCanSeeCard);
+  if(!ws.length){ el.style.display="none"; return; }
+  el.style.display="";
+  var mon=paySumMonday(PAY_SUM_OFF), sun=new Date(mon); sun.setDate(sun.getDate()+6);
+  var wf=payLocalISO(mon), wt=payLocalISO(sun);
+  var mf=PAY_MONTH+"-01", mt=PAY_MONTH+"-31";
+  var dm=function(d){ return ("0"+d.getDate()).slice(-2)+"."+("0"+(d.getMonth()+1)).slice(-2); };
+  var wkLbl=dm(mon)+" – "+dm(sun)+"."+sun.getFullYear();
+  var mp=PAY_MONTH.split("-"), mLbl=(PAY_MONTHS[(+mp[1])-1]||PAY_MONTH)+" "+mp[0];
+  var cell=function(v,cur,cls,fine,sep){
+    var h=Math.abs(v)<0.005 ? '<span class="nil">—</span>' : '<span class="'+cls+'">'+payFmt(v,cur)+'</span>';
+    if(fine>0.005) h+='<span class="fine">штраф −'+payFmt(fine,cur)+'</span>';
+    return '<td'+(sep?' class="sep"':'')+'>'+h+'</td>';
+  };
+  var T={wa:0,wp:0,ma:0,mp:0}, rows="";
+  ws.forEach(function(w){
+    var cur=payCurOf(w.role);
+    var W=payPeriodSums(w._id,cur,wf,wt), M=payPeriodSums(w._id,cur,mf,mt);
+    var Wu=payPeriodSums(w._id,"uah",wf,wt), Mu=payPeriodSums(w._id,"uah",mf,mt);
+    T.wa+=Wu.acc; T.wp+=Wu.paid; T.ma+=Mu.acc; T.mp+=Mu.paid;
+    rows+='<tr'+(PAY_SEL_WORKER===w._id?' class="sel"':'')+' onclick="paySumPick(\''+w._id+'\')" title="Показати історію">'+
+      '<td class="l"><b>'+escH(w.name)+'</b> <span style="color:var(--tx3);font-size:10px">'+(PAY_ROLE_LBL[w.role]||"")+'</span></td>'+
+      cell(W.acc,cur,"acc",W.fine,true)+cell(W.paid,cur,"pd",0)+
+      cell(M.acc,cur,"acc",M.fine,true)+cell(M.paid,cur,"pd",0)+'</tr>';
+  });
+  var tc=function(v,cls,sep){ return '<td'+(sep?' class="sep"':'')+'>'+(Math.abs(v)<0.5?'<span class="nil">—</span>':'<span class="'+cls+'">'+payFmt(v,"uah")+'</span>')+'</td>'; };
+  el.innerHTML=
+    '<div class="pay-sum-h"><span class="pay-sum-ttl">ПІДСУМКИ</span>'+
+      '<span class="pay-sum-nav"><button class="btn btn-o" onclick="paySumWeekNav(-1)" title="Попередній тиждень">‹</button>'+
+      '<span class="pay-sum-wk">Тиждень '+wkLbl+'</span>'+
+      '<button class="btn btn-o" onclick="paySumWeekNav(1)" title="Наступний тиждень">›</button>'+
+      (PAY_SUM_OFF!==0?'<button class="btn btn-o" style="font-size:11px" onclick="paySumWeekNav(0)">Цей тиждень</button>':'')+
+      '</span></div>'+
+    '<table class="pay-sum-t"><thead>'+
+      '<tr><th class="l"></th><th class="grp sep" colspan="2">Тиждень '+wkLbl+'</th><th class="grp sep" colspan="2">'+mLbl+'</th></tr>'+
+      '<tr><th class="l">Працівник</th><th class="sep">Нараховано</th><th>Виплачено</th><th class="sep">Нараховано</th><th>Виплачено</th></tr>'+
+    '</thead><tbody>'+rows+'</tbody>'+
+    '<tfoot><tr><td class="l">Разом (≈ грн)</td>'+tc(T.wa,"acc",true)+tc(T.wp,"pd")+tc(T.ma,"acc",true)+tc(T.mp,"pd")+'</tr></tfoot></table>';
+}
+function paySumPick(id){ PAY_SEL_WORKER = (PAY_SEL_WORKER===id ? null : id); payRenderCards(); }
 var PAY_CAL_MONTH = null, PAY_CAL_WORKER = null;   // стан календаря табеля
 var PAY_COORD_ENSURED = false;
 var PAY_ROLE_LBL = {slu:"Слюсар", kuz:"Рихтувальник", coord:"Координатор", pmgr:"Менеджер ЗЧ"};
@@ -13010,6 +13104,7 @@ function payRenderCards(){
     }
     el.appendChild(card);
   });
+  paySumRender();
   payRenderLedger();
   payRenderAudit();
 }

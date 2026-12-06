@@ -1410,7 +1410,6 @@ body.hero-on .hero-pad{margin-right:40vw}
 .cg-banner{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:450;display:flex;align-items:center;gap:10px;
   max-width:min(820px,94vw);background:#fff;border:1px solid var(--rd);border-left:5px solid var(--rd);border-radius:12px;
   box-shadow:var(--shadow);padding:10px 12px 10px 14px;font-size:13px;line-height:1.45;color:var(--tx)}
-.cg-banner.cg-stale{top:auto;bottom:18px;border-color:#e0a100;border-left-color:#e0a100}
 .cg-btn{flex:none;background:var(--rd);color:#fff;border:none;border-radius:999px;padding:6px 14px;font:700 12.5px 'Manrope',Verdana,sans-serif;cursor:pointer}
 .cg-banner .cg-x{flex:none;background:none;border:none;font-size:20px;line-height:1;color:var(--tx2);cursor:pointer;padding:0 2px}
 @media print{ .cg-banner{display:none!important} }
@@ -1453,7 +1452,6 @@ body.hero-on .hero-pad{margin-right:40vw}
 <!-- APP -->
 <div id="app-screen">
 <div id="cg-banner" class="cg-banner no-print" style="display:none"></div>
-<div id="cg-stale" class="cg-banner cg-stale no-print" style="display:none"></div>
 
 <!-- PRINT HEADER -->
 <div id="print-header">
@@ -3757,6 +3755,7 @@ function cgWhoOf(s){
 // Почати стежити за документом, відкритим у формі kind (r — дані з бази ДО будь-яких правок)
 function cgTrack(kind, id, r, tok){
   cgUntrack(kind);
+  if(tok) CG_LAST_SAVE=Date.now();   // новий документ щойно збережено
   var st = CG[kind] = { id:id, sig:cgSig(kind, r), status:r.status||"",
     pays:JSON.parse(JSON.stringify(r.payments||[])), tok:tok||r.saveTok||"", pendTok:tok||"", echo:!tok,
     foreign:null, at:new Date(), unsub:null, force:false };
@@ -3865,7 +3864,7 @@ function cgUpdate(kind, docId, rec, onOk, onFail){
     if(kind==="works" && merged.paysChanged) rec.pp=paySumUAH(merged.payments);
     if(!st.echo) st.sig=cgSig(kind, rec);
     st.tok=tok; st.status=rec.status||""; st.pays=JSON.parse(JSON.stringify(rec.payments||[]));
-    st.foreign=null; cgBanner();
+    st.foreign=null; cgBanner(); CG_LAST_SAVE=Date.now();
     cgApplyMerged(kind, merged);
     if(forcedOver){
       try{ db.collection("edit_log").add({ calcId:docId, type:rec.type||"", car:rec.car||"", vin:rec.vin||"",
@@ -3894,7 +3893,7 @@ function cgQuotaSave(kind, docId, rec, onOk, onFail){
     st.busy=false;
     if(!st.echo) st.sig=cgSig(kind, rec);
     st.tok=tok; st.status=rec.status||""; st.pays=JSON.parse(JSON.stringify(rec.payments||[]));
-    st.foreign=null; cgBanner();
+    st.foreign=null; cgBanner(); CG_LAST_SAVE=Date.now();
     if(onOk) onOk();
   }).catch(function(e2){ st.busy=false; st.pendTok=""; st.echo=true; if(onFail) onFail(e2||{message:"?"}); });
   return true;
@@ -3920,9 +3919,11 @@ function cgConflict(kind, docId, c){
 // КОРИСТУЮТЬСЯ (повернення на вкладку / перший клік чи клавіша після простою ≥10 хв), якщо немає
 // незбережених змін/відкритих вікон. Вкладка, на яку ніхто не дивиться, НЕ перезавантажується —
 // кожне перезавантаження заново читає базу (04.12 фонові оновлення вичерпали денний ліміт читань).
+// Є незбережені зміни → БЕЗ попереджень (рішення власника 06.12) тихо чекаємо; після збереження
+// (≥8 с) і паузи в діях ≥5 с — оновлення. Перед reload — waitForPendingWrites (не обірвати записи).
 // Відкрита калькуляція відкривається знову (sessionStorage ckr_reopen).
 var CG_BOOT=Date.now(), CG_BOOT_DAY=new Date().toDateString();
-var CG_STALE_MS=2*3600*1000, CG_LAST_INPUT=Date.now(), CG_STALE_WARNED=false;
+var CG_STALE_MS=2*3600*1000, CG_LAST_INPUT=Date.now(), CG_STALE_WARNED=false, CG_LAST_SAVE=0;
 ["keydown","mousedown","touchstart","wheel"].forEach(function(ev){
   document.addEventListener(ev, function(e){
     var idle=Date.now()-CG_LAST_INPUT;
@@ -3949,16 +3950,11 @@ function cgBusy(){
 function cgStaleTick(fromShow){
   if(!currentUser || CG_QUOTA || !cgIsStale()) return;
   var busy=cgBusy();
-  var sb=document.getElementById("cg-stale");
-  if(busy){
-    if(busy==="dirty" && sb && sb.style.display!=="flex"){
-      sb.innerHTML='<span style="font-size:17px">🕒</span><span>Сторінка відкрита з '+cgWhen(new Date(CG_BOOT))+' — дані могли застаріти. <b>Збережіть зміни</b> — після цього сторінку буде оновлено автоматично.</span>'+
-        '<button class="cg-x" title="Сховати" onclick="this.parentNode.style.display=\'none\'">×</button>';
-      sb.style.display="flex"; CG_STALE_WARNED=true;
-    }
-    return;
+  if(busy){ if(busy==="dirty") CG_STALE_WARNED=true; return; }   // незбережені зміни — тихо чекаємо збереження
+  if(CG_STALE_WARNED){   // зміни щойно збережено → оновитись без попереджень
+    if(Date.now()-CG_LAST_SAVE<8000 || Date.now()-CG_LAST_INPUT<5000) return;
+    cgStashAndReload(); return;
   }
-  if(CG_STALE_WARNED){ cgStashAndReload(); return; }   // попереджали «збережіть — і оновиться»: зміни збережено
   // лише коли людина повернулась на вкладку (фонові/простоюючі вкладки не чіпаємо — див. слухач вводу вище)
   if(fromShow) cgStashAndReload();
 }
@@ -3971,7 +3967,9 @@ function cgStashAndReload(){
     else if(CURRENT_TAB==="service") o.id=soCurrentDocId||"";
     sessionStorage.setItem("ckr_reopen", JSON.stringify(o));
   }catch(e){}
-  location.reload();
+  // дочекатись, поки всі записи в Firestore підтверджено (не обірвати збереження/Касу на півдорозі)
+  var go=function(){ location.reload(); };
+  try{ db.waitForPendingWrites().then(go, go); }catch(e){ go(); }
 }
 function cgReopen(){
   var o=null;
@@ -3985,7 +3983,7 @@ function cgReopen(){
 document.addEventListener("visibilitychange", function(){
   if(document.visibilityState==="visible") cgStaleTick(true);
 });
-setInterval(function(){ cgStaleTick(false); }, 60000);
+setInterval(function(){ cgStaleTick(false); }, 5000);   // без читань бази — лише перевірка стану вкладки
 
 function switchTab(t, el) {
   // Захист прав: без доступу — не відкривати вкладку

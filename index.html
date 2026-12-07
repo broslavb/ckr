@@ -1554,6 +1554,7 @@ body.hero-on .hero-pad{margin-right:40vw}
       <div onclick="event.stopPropagation();cfgGo('settings')">Ціни</div>
       <div onclick="event.stopPropagation();cfgGo('svcprices')">Ціни ТО</div>
       <div onclick="event.stopPropagation();cfgGo('presets')">Шаблони ЗЧ</div>
+      <div onclick="event.stopPropagation();closeCfgMenu();pmConsOpen()">Витратні матеріали</div>
       <div onclick="event.stopPropagation();closeCfgMenu();saleListOpen()">🏷 Склад продажу</div>
     </div>
   </div>
@@ -2389,6 +2390,23 @@ body.hero-on .hero-pad{margin-right:40vw}
     </div>
     <div id="sale-pub-url" style="display:none;margin-top:8px;font-size:11px;color:var(--tx3)">Посилання для автооновлення avto.pro («Через удаленный сервер», раз на день):
       <b style="user-select:all">https://broslavb.github.io/ckr/sale/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
+  </div>
+</div>
+
+<!-- ВИТРАТНІ МАТЕРІАЛИ — склад для нових калькуляцій ЗЧ (settings/consumables) -->
+<div id="cons-modal" style="display:none;position:fixed;z-index:540;inset:0;background:rgba(0,0,0,.45);align-items:center;justify-content:center">
+  <div style="background:var(--bg2);border-radius:14px;padding:20px 22px;width:min(96vw,820px);max-height:92vh;overflow-y:auto;box-sizing:border-box;box-shadow:0 8px 40px rgba(0,0,0,.3)">
+    <div style="font-size:15px;font-weight:800;margin-bottom:4px">Витратні матеріали — нові калькуляції ЗЧ</div>
+    <div style="font-size:12px;color:var(--tx3);margin-bottom:12px;line-height:1.45">Ці позиції автоматично стають у блок «ВИТРАТНІ МАТЕРІАЛИ» кожної <b>нової</b> калькуляції Запчастин. Уже створені калькуляції не змінюються.
+      Зніміть галочку — позиція не додається, але лишається в списку (сезонні, напр. зимовий омивач). Ціна клієнту — за звичайною авто-націнкою, як у калькуляції.</div>
+    <div id="cons-body" style="overflow-x:auto"></div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-o" onclick="pmConsAdd()">＋ Додати позицію</button>
+      <span id="cons-info" style="font-size:11px;color:var(--tx3)"></span>
+      <span style="flex:1"></span>
+      <button class="btn btn-o" onclick="pmConsClose()">Скасувати</button>
+      <button class="btn btn-p" id="cons-save-btn" onclick="pmConsSave()">💾 Зберегти</button>
+    </div>
   </div>
 </div>
 
@@ -3544,6 +3562,7 @@ function initApp() {
   if(pmdate) pmdate.value = today;
   selectStoDefaults();
   loadPresetsFromStorage();
+  pmConsLoad();
   applyDefaultSubs();
   renderSecs(DB);
   wRecalc();
@@ -5491,7 +5510,7 @@ function homeRender(){
     {i:hsvg("<rect x='3' y='4' width='18' height='5' rx='1'></rect><path d='M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4'></path>"), t:"Архів", d:"Завершені та видані авто", a:"#607d8b", r:"96,125,139", go:"homeGo('archive','tab-archive-btn')"},
     {i:hsvg("<path d='M4 20V10M10 20V4M16 20v-7M21 20H3'></path>"), t:"Статистика", d:"Прибуток по завершених авто", a:"#0b8fb4", r:"11,143,180", cap:"stats", go:"homeGo('stats','tab-stats-btn')"},
     {i:hsvg("<path d='M20.6 9.4l-6-6a2 2 0 0 0-1.4-.6H5a2 2 0 0 0-2 2v8.2c0 .5.2 1 .6 1.4l6 6a2 2 0 0 0 2.8 0l8.2-8.2a2 2 0 0 0 0-2.8z'></path><circle cx='8' cy='8' r='1.4'></circle>"), t:"Налаштування", d:"Каталоги цін, доплати, шаблони ЗЧ", a:"#7c5cf0", r:"124,92,240", cap:"prices",
-     chips:[{t:"Ціни",go:"homeGo('settings','tab-cfg-btn')"},{t:"Ціни ТО",go:"homeGo('svcprices','tab-cfg-btn')"},{t:"Шаблони ЗЧ",go:"homeGo('presets','tab-cfg-btn')"}]}
+     chips:[{t:"Ціни",go:"homeGo('settings','tab-cfg-btn')"},{t:"Ціни ТО",go:"homeGo('svcprices','tab-cfg-btn')"},{t:"Шаблони ЗЧ",go:"homeGo('presets','tab-cfg-btn')"},{t:"Витратні матеріали",go:"pmConsOpen()"}]}
   ];
   g.innerHTML = T.map(function(o){
     if(o.cap && !can(o.cap)) return "";
@@ -6813,6 +6832,19 @@ function updAllDiscLabels(){
 function showToast(msg){var e=document.getElementById("toast");e.textContent=msg;e.classList.add("show");setTimeout(function(){e.classList.remove("show");},3000);}
 
 // ── PARTS MODULE ────────────────────────────────────────────────────────────
+// Витратні матеріали нової калькуляції ЗЧ — редагуються в «Налаштування → Витратні матеріали»
+// (settings/consumables). Тут — заводський склад, поки налаштування не завантажились/не збережені.
+var PM_CONS_DEF = [
+  {name:"Кліпси, метізи, пістони", qty:1, buyPrice:500, on:true},
+  {name:"Coolant G11-12-13 + дист вода", qty:1, buyPrice:1300, on:true},
+  {name:"Очисники, хімічні розчини, смазки", qty:1, buyPrice:300, on:true},
+  {name:"Клейка двостороння стрічка 3М™ VHB", qty:1, buyPrice:90, on:true}
+];
+function pmConsItems(){
+  return PM_CONS_DEF.filter(function(c){ return c.on!==false && String(c.name||"").trim(); }).map(function(c){
+    return {id:uid(), name:String(c.name).trim(), qty:(+c.qty>0?+c.qty:1), avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:(+c.buyPrice||0), markupType:"auto", status:"check", variants:[]};
+  });
+}
 var PM_BLOCKS = [
   {id:"kuz", label:"КУЗОВНІ ДЕТАЛІ ДЛЯ РИХТУВАЛЬНИХ РОБІТ", items:[]},
   {id:"pid", label:"ПІДКАПОТНИЙ ПРОСТІР", items:[]},
@@ -6823,12 +6855,7 @@ var PM_BLOCKS = [
   {id:"safety", label:"БЕЗПЕКА", items:[]},
   {id:"moldings", label:"МОЛДИНГИ ТА ЗОВНІШНІ ЕЛЕМЕНТИ", items:[]},
   {id:"optics", label:"ОПТИКА ТА ОСВІТЛЕННЯ", items:[]},
-  {id:"consumables", label:"ВИТРАТНІ МАТЕРІАЛИ", fixed:true, items:[
-    {id:uid(), name:"Кліпси, метізи, пістони", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:500, markupType:"auto", status:"check", variants:[]},
-    {id:uid(), name:"Coolant G11-12-13 + дист вода", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:1300, markupType:"auto", status:"check", variants:[]},
-    {id:uid(), name:"Очисники, хімічні розчини, смазки", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:300, markupType:"auto", status:"check", variants:[]},
-    {id:uid(), name:"Клейка двостороння стрічка 3М™ VHB", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:90, markupType:"auto", status:"check", variants:[]}
-  ]},
+  {id:"consumables", label:"ВИТРАТНІ МАТЕРІАЛИ", fixed:true, items:pmConsItems()},
   {id:"service", label:"ЗАПЧАСТИНИ ТА МАТЕРІАЛИ ДЛЯ ТО", fixed:true, items:[
     {id:uid(), name:"Олива моторна, capacity ..L", qty:1, code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:0, markupType:"auto", status:"dash", variants:[]},
     {id:uid(), name:"Фільтр масляний", qty:1, code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:0, markupType:"auto", status:"dash", variants:[]},
@@ -8350,6 +8377,124 @@ function loadPresetsFromStorage(){
   }).catch(function(){});
 }
 
+// ── ВИТРАТНІ МАТЕРІАЛИ: редактор складу (Налаштування → Витратні матеріали) ────
+var PM_CONS_EDIT = null, PM_CONS_META = null, PM_CONS_EDIT_TOUCHED = false;
+function pmConsNorm(c){
+  return {name:String((c&&c.name)||"").trim(), qty:(+(c&&c.qty)>0?+c.qty:1), buyPrice:(+(c&&c.buyPrice)||0), on:!(c && c.on===false)};
+}
+function pmConsLoad(){
+  return db.collection("settings").doc("consumables").get().then(function(d){
+    var x = d.exists ? d.data() : null;
+    if(!x || !Array.isArray(x.items)) return;
+    PM_CONS_DEF = x.items.map(pmConsNorm).filter(function(c){ return c.name; });
+    PM_CONS_META = {by:x.by||"", at:(x.updatedAt && x.updatedAt.toDate) ? x.updatedAt.toDate() : null};
+    pmConsApplyIdle();
+  }).catch(function(e){ console.warn("consumables load:", e); });
+}
+// Нова (ще не збережена) і не змінена форма ЗЧ — підставити актуальний склад витратних
+function pmConsApplyIdle(){
+  if(pmCurrentDocId) return;
+  var b = PM_BLOCKS.filter(function(x){ return x.id==="consumables"; })[0]; if(!b) return;
+  if(!SNAP.parts){ b.items = pmConsItems(); return; }   // форму ще не відкривали (знімка нема) — pmClear все одно перебудує
+  if(isTabDirty("parts")) return;
+  b.items = pmConsItems();
+  pmRender(); takeSnap("parts");
+}
+function pmConsOpen(){
+  if(!can("prices")){ showToast("Немає доступу до налаштувань"); return; }
+  PM_CONS_EDIT = PM_CONS_DEF.map(pmConsNorm); PM_CONS_EDIT_TOUCHED = false;
+  document.getElementById("cons-modal").style.display = "flex";
+  pmConsRender();
+  // свіжа версія з бази (могли змінити з іншого компʼютера)
+  pmConsLoad().then(function(){
+    if(document.getElementById("cons-modal").style.display==="flex" && !PM_CONS_EDIT_TOUCHED){ PM_CONS_EDIT = PM_CONS_DEF.map(pmConsNorm); pmConsRender(); }
+  });
+}
+function pmConsClose(){ document.getElementById("cons-modal").style.display = "none"; PM_CONS_EDIT = null; }
+function pmConsClient(c){ var b=+c.buyPrice||0; return b ? Math.round(b * pmMarkup(b, "auto") * (c.qty||1)) : 0; }
+function pmConsRender(){
+  var el = document.getElementById("cons-body"); if(!el || !PM_CONS_EDIT) return;
+  var n = PM_CONS_EDIT.length;
+  var h = '<table style="width:100%;border-collapse:collapse;font-size:13px;min-width:600px">'
+    + '<tr style="text-align:left;color:var(--tx3);font-size:10px;text-transform:uppercase;letter-spacing:.04em">'
+    + '<th style="padding:4px 6px;width:34px" title="Додавати в нові калькуляції">Вкл.</th><th>Назва</th>'
+    + '<th style="text-align:center;width:60px">К-ть</th><th style="text-align:right;width:110px">Закупка, грн</th>'
+    + '<th style="text-align:right;width:110px">Клієнту, грн</th><th style="width:70px"></th></tr>';
+  PM_CONS_EDIT.forEach(function(c, i){
+    var off = c.on===false;
+    h += '<tr style="border-top:1px solid var(--bd)'+(off?';opacity:.5':'')+'">'
+      + '<td style="padding:6px"><input type="checkbox"'+(off?'':' checked')+' onchange="pmConsSet('+i+',\'on\',this.checked)" style="width:16px;height:16px;cursor:pointer"></td>'
+      + '<td><input class="price-inp" style="width:100%;text-align:left" value="'+escH(c.name||"")+'" placeholder="Назва позиції..." oninput="pmConsSet('+i+',\'name\',this.value)"></td>'
+      + '<td style="text-align:center"><input class="price-inp" type="number" min="1" step="1" style="width:52px;text-align:center" value="'+(c.qty||1)+'" oninput="pmConsSet('+i+',\'qty\',this.value)"></td>'
+      + '<td style="text-align:right"><input class="price-inp" type="number" min="0" style="width:96px;text-align:right" value="'+(c.buyPrice||"")+'" placeholder="0" oninput="pmConsSet('+i+',\'buyPrice\',this.value)"></td>'
+      + '<td style="text-align:right;font-weight:700;padding-right:6px" id="cons-cl-'+i+'">'+(pmConsClient(c)||"—")+'</td>'
+      + '<td style="text-align:right;white-space:nowrap">'
+      +   '<span class="pr-del" title="Вище" onclick="pmConsMove('+i+',-1)" style="margin-right:6px'+(i===0?';visibility:hidden':'')+'">▲</span>'
+      +   '<span class="pr-del" title="Нижче" onclick="pmConsMove('+i+',1)" style="margin-right:8px'+(i===n-1?';visibility:hidden':'')+'">▼</span>'
+      +   '<span class="pr-del" title="Видалити" onclick="pmConsDel('+i+')">&#215;</span></td></tr>';
+  });
+  if(!n) h += '<tr><td colspan="6" style="padding:14px 6px;color:var(--tx3)">Порожньо — нові калькуляції ЗЧ будуть без витратних матеріалів.</td></tr>';
+  el.innerHTML = h + '</table>';
+  pmConsInfo();
+}
+function pmConsInfo(){
+  var el = document.getElementById("cons-info"); if(!el || !PM_CONS_EDIT) return;
+  var on = PM_CONS_EDIT.filter(function(c){ return c.on!==false && c.name; });
+  var sum = on.reduce(function(s,c){ return s + pmConsClient(c); }, 0);
+  var t = "У нову калькуляцію: " + on.length + " поз. · клієнту ≈ " + sum.toLocaleString("uk-UA") + " грн (до знижки)";
+  if(PM_CONS_META && PM_CONS_META.at) t += " · змінено " + PM_CONS_META.at.toLocaleDateString("uk-UA") + (PM_CONS_META.by ? " ("+userLabel(PM_CONS_META.by)+")" : "");
+  el.textContent = t;
+}
+function pmConsSet(i, k, v){
+  var c = PM_CONS_EDIT && PM_CONS_EDIT[i]; if(!c) return;
+  PM_CONS_EDIT_TOUCHED = true;
+  if(k==="on"){ c.on = !!v; pmConsRender(); return; }
+  if(k==="name") c.name = v;
+  else if(k==="qty") c.qty = parseInt(v,10) || 1;
+  else if(k==="buyPrice") c.buyPrice = parseFloat(v) || 0;
+  var cl = document.getElementById("cons-cl-"+i); if(cl) cl.textContent = pmConsClient(c) || "—";
+  pmConsInfo();
+}
+function pmConsAdd(){
+  if(!PM_CONS_EDIT) return;
+  PM_CONS_EDIT_TOUCHED = true;
+  PM_CONS_EDIT.push({name:"", qty:1, buyPrice:0, on:true});
+  pmConsRender();
+  var ins = document.querySelectorAll("#cons-body input.price-inp:not([type])");
+  if(ins.length) ins[ins.length-1].focus();
+}
+function pmConsMove(i, d){
+  var j = i + d; if(!PM_CONS_EDIT || j<0 || j>=PM_CONS_EDIT.length) return;
+  PM_CONS_EDIT_TOUCHED = true;
+  var t = PM_CONS_EDIT[i]; PM_CONS_EDIT[i] = PM_CONS_EDIT[j]; PM_CONS_EDIT[j] = t;
+  pmConsRender();
+}
+function pmConsDel(i){
+  var c = PM_CONS_EDIT && PM_CONS_EDIT[i]; if(!c) return;
+  if(c.name && !confirm("Видалити «"+c.name+"» зі складу витратних?\n(Якщо позиція сезонна — краще просто зняти галочку)")) return;
+  PM_CONS_EDIT_TOUCHED = true;
+  PM_CONS_EDIT.splice(i, 1);
+  pmConsRender();
+}
+function pmConsSave(){
+  if(!PM_CONS_EDIT) return;
+  var items = PM_CONS_EDIT.map(pmConsNorm).filter(function(c){ return c.name; });
+  var btn = document.getElementById("cons-save-btn"); if(btn) btn.disabled = true;
+  db.collection("settings").doc("consumables").set({
+    items: items,
+    by: (currentUser && currentUser.email) || "",
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(function(){
+    PM_CONS_DEF = items;
+    PM_CONS_META = {by:(currentUser && currentUser.email) || "", at:new Date()};
+    pmConsApplyIdle();
+    pmConsClose();
+    showToast("Витратні матеріали збережено — діятимуть у нових калькуляціях ЗЧ");
+  }).catch(function(e){
+    showToast("Помилка: " + e.message);
+  }).then(function(){ if(btn) btn.disabled = false; });
+}
+
 function pmRender(){
   var wrap = document.getElementById("pm-blocks");
   if(!wrap) return;
@@ -8848,12 +8993,7 @@ function pmClear(){
     else {
       // Reset fixed blocks to defaults
       if(b.id === "consumables"){
-        b.items = [
-          {id:uid(), name:"Кліпси, метізи, пістони", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:500, markupType:"auto", status:"check", variants:[]},
-          {id:uid(), name:"Coolant G11-12-13 + дист вода", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:1300, markupType:"auto", status:"check", variants:[]},
-          {id:uid(), name:"Очисники, хімічні розчини, смазки", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:300, markupType:"auto", status:"check", variants:[]},
-          {id:uid(), name:"Клейка двостороння стрічка 3М™ VHB", qty:1, avail:"", code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:90, markupType:"auto", status:"check", variants:[]}
-        ];
+        b.items = pmConsItems();
       } else if(b.id === "service"){
         b.items = [
           {id:uid(), name:"Олива моторна, capacity ..L", qty:1, code:"", altCode:"", supplier:"avto.pro", link:"", buyPrice:0, markupType:"auto", status:"dash", variants:[]},

@@ -1820,6 +1820,7 @@ body.hero-on .hero-pad{margin-right:40vw}
             <option value="base">Базова (5%)</option>
             <option value="max">Максимальна (9%)</option>
             <option value="custom">Кастомна (%)</option>
+            <option value="own">Для власних потреб (закупка +10%)</option>
           </select>
           <div id="pm-disc-custom-wrap" style="display:none;align-items:center;gap:6px;margin-top:6px">
             <input type="number" id="pm-disc-custom" min="0" max="100" step="0.5" value="6" oninput="pmRecalc()" style="width:70px;background:var(--bg);border:1px solid var(--bd);color:var(--tx);font-family:var(--mono);font-size:12px;padding:4px 8px;border-radius:3px;outline:none"/>
@@ -1968,6 +1969,7 @@ body.hero-on .hero-pad{margin-right:40vw}
           <option value="regular">Постійний клієнт (7%)</option>
           <option value="max">Максимальна (13%)</option>
           <option value="custom">Кастомна (%)</option>
+          <option value="own">Для власних потреб (закупка +10%)</option>
         </select>
         <div id="so-disc-custom-wrap" style="display:none;align-items:center;gap:6px;margin-top:6px">
           <input type="number" id="so-disc-custom" min="0" max="100" step="0.5" value="6" oninput="soRecalc()" style="width:70px;background:var(--bg);border:1px solid var(--bd);color:var(--tx);font-family:var(--mono);font-size:12px;padding:4px 8px;border-radius:3px;outline:none"/>
@@ -5006,9 +5008,9 @@ function mgrPartsProfitOfRec(rec){
   } else if(rec.type === "service_order"){
     var code = rec.disc;
     var d = (typeof code==="string" && code.slice(0,2)==="c:") ? (parseFloat(code.slice(2))||0)
-          : (code==="regular" ? 0.07 : (code==="max" ? 0.13 : 0));
+          : (code==="own" ? "own" : (code==="regular" ? 0.07 : (code==="max" ? 0.13 : 0)));
     var acc = function(it){
-      var client = soFinalWithDisc(soFinalPrice(it), d);
+      var client = soItemTotal(it, d);
       if(!client) return;
       var fpz = parseFloat(it.fpz)||0;
       var buy = fpz>0 ? fpz : (it.buyPrice||0)*(it.qty||1);
@@ -6416,8 +6418,8 @@ function executePrint(){
   var grandTotal = 0;
   PM_BLOCKS.forEach(function(b){
     b.items.forEach(function(i){
-      grandTotal += pmFinalWithDisc(pmFinalPrice(i), disc);
-      (i.variants||[]).forEach(function(v){ grandTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      grandTotal += pmItemTotal(i, disc);
+      (i.variants||[]).forEach(function(v){ grandTotal += pmItemTotal(v, disc); });
     });
   });
   ptot.textContent = "\u0412\u0421\u042c\u041e\u0413\u041e \u0417\u0410\u041f\u0427\u0410\u0421\u0422\u0418\u041d\u0418: " + grandTotal.toLocaleString("uk-UA") + " \u0433\u0440\u043d";
@@ -6550,11 +6552,11 @@ function executePrint(){
   var disc = pmDiscCode();
   PM_BLOCKS.forEach(function(b){
     b.items.forEach(function(i){
-      var it = pmFinalWithDisc(pmFinalPrice(i), disc);
+      var it = pmItemTotal(i, disc);
       grandTotal += it;
       if(i.priority) prioTotal += it;
       (i.variants||[]).forEach(function(v){
-        var vv = pmFinalWithDisc(pmFinalPrice(v), disc);
+        var vv = pmItemTotal(v, disc);
         grandTotal += vv;
         if(i.priority) prioTotal += vv;
       });
@@ -6687,8 +6689,8 @@ function buildPrintSummary(){
   PM_BLOCKS.forEach(function(b){
     var bt=0;
     b.items.forEach(function(i){
-      var s=pmFinalWithDisc(pmFinalPrice(i),disc);
-      (i.variants||[]).forEach(function(v){ s+=pmFinalWithDisc(pmFinalPrice(v),disc); });
+      var s=pmItemTotal(i, disc);
+      (i.variants||[]).forEach(function(v){ s+=pmItemTotal(v, disc); });
       if(i.extra) partsExtra+=s; else bt+=s;
     });
     if(bt<=0.5) return;
@@ -6931,7 +6933,7 @@ function pmProfit(item, disc){
   var manual = (item.markupType||"auto") === "manual";
   var fpz = parseFloat(item.fpz)||0;   // ФПЗ — фактично понесені затрати (з доставкою), грн за рядок
   if(isClientItem || (!manual && !item.buyPrice && !fpz)) return 0;
-  var finalPrice = pmFinalWithDisc(pmFinalPrice(item), disc);
+  var finalPrice = pmItemTotal(item, disc);
   if(!finalPrice) return 0;
   var tax = finalPrice * 0.06;
   // ФПЗ заповнене — прибуток від фактичної закупки; порожнє — умова виконана за розрахунком
@@ -6962,6 +6964,21 @@ function pmFinalPrice(item){
   return Math.round(item.buyPrice * mk * item.qty);
 }
 
+// «Для власних потреб» (працівники, умовно безкоштовно): закупка × 1.10 замість націнки/знижки
+var PM_OWN_MK = 1.10;
+function pmOwnPrice(item){
+  if(item.status === "hidden") return 0;
+  if(item.status === "client_wait" || item.status === "client_delivered") return 0;
+  var buy = +item.buyPrice || 0;
+  if(buy > 0) return Math.round(buy * PM_OWN_MK * (item.qty || 1));
+  if((item.markupType||"auto") === "manual") return Math.round(item.manualPrice||0);   // без закупки — лишається ручна ціна
+  return 0;
+}
+// Сума рядка запчастини для клієнта з урахуванням знижки (код pmDiscCode / rec.disc)
+function pmItemTotal(item, disc){
+  if(disc === "own") return pmOwnPrice(item);
+  return pmFinalWithDisc(pmFinalPrice(item), disc);
+}
 function pmFinalWithDisc(finalPrice, disc){
   if(!finalPrice) return 0;
   if(disc === "base") return Math.round(finalPrice * 0.95);      // 5%
@@ -7523,7 +7540,7 @@ function pmRowHtml(blockId, item, itemIdx, varLabel, isVariant, disc, hasVariant
   var statusObj = PM_STATUSES.find(function(s){return s.val===item.status;}) || PM_STATUSES[0];
   var markup = pmMarkup(item.buyPrice);
   var finalRaw = pmFinalPrice(item);
-  var finalDisc = pmFinalWithDisc(finalRaw, disc);
+  var finalDisc = pmItemTotal(item, disc);
   var isClientItem = item.status==="client_wait"||item.status==="client_delivered";
   var isHidden = item.status==="hidden";
 
@@ -8505,8 +8522,8 @@ function pmRender(){
     var blockTotal = 0;
     block.items.forEach(function(item){
       if(item.extra) return;   // додаткові (не ДТП) — в окремому блоці друку, не в сумі блоку
-      blockTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ blockTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      blockTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ blockTotal += pmItemTotal(v, disc); });
     });
 
     // Outer block div
@@ -8653,7 +8670,7 @@ function pmRenderExtraPrint(wrap, disc){
     if(!item.extra) return;
     var add=function(it,varLbl){
       if(it.status==="hidden") return;
-      var p=pmFinalWithDisc(pmFinalPrice(it), disc);
+      var p=pmItemTotal(it, disc);
       tot+=p;
       var av=pmAvailLabel(it.avail)||"";
       rows.push('<tr><td style="width:60%">'+(av?'<b style="color:#0d2b6b;font-size:10px">'+escH(av)+'</b> · ':'')+escH(it.name||"")
@@ -8684,7 +8701,7 @@ function pmVariantTotals(disc){
     PM_BLOCKS.forEach(function(b){ b.items.forEach(function(it){
       var group=[it].concat(it.variants||[]);
       var idx=(group.length===1)?0:Math.min(L-1, group.length-1);
-      t += pmFinalWithDisc(pmFinalPrice(group[idx]), disc);
+      t += pmItemTotal(group[idx], disc);
     }); });
     totals.push(t);
   }
@@ -8712,15 +8729,15 @@ function pmUpdateSummary(){
   var extraTotal = 0;
   PM_BLOCKS.forEach(function(block){ block.items.forEach(function(item){
     if(!item.extra) return;
-    extraTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-    (item.variants||[]).forEach(function(v){ extraTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+    extraTotal += pmItemTotal(item, disc);
+    (item.variants||[]).forEach(function(v){ extraTotal += pmItemTotal(v, disc); });
   }); });
   PM_BLOCKS.forEach(function(block){
     var blockTotal = 0;
     block.items.forEach(function(item){
       if(item.extra) return;
-      blockTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ blockTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      blockTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ blockTotal += pmItemTotal(v, disc); });
     });
     if(blockTotal > 0){
       html += '<div class="pm-srow"><span class="pm-slbl" style="font-size:10px">' + block.label + '</span><span class="pm-sval" style="font-size:11px">' + blockTotal.toLocaleString("uk-UA") + ' грн</span></div>';
@@ -8743,8 +8760,8 @@ function pmUpdateSummary(){
   var prioTotal = 0;
   PM_BLOCKS.forEach(function(block){ block.items.forEach(function(item){
     if(item.priority){
-      prioTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ prioTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      prioTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ prioTotal += pmItemTotal(v, disc); });
     }
   }); });
   var prioRow = document.getElementById("pm-prio-row");
@@ -8756,8 +8773,8 @@ function pmUpdateSummary(){
   var newTotal = 0;
   PM_BLOCKS.forEach(function(block){ block.items.forEach(function(item){
     if(item.isNew){
-      newTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ newTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      newTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ newTotal += pmItemTotal(v, disc); });
     }
   }); });
   var newRow = document.getElementById("pm-new-row");
@@ -8805,8 +8822,8 @@ function pmUpdateSummary(){
     var blockTotal = 0;
     block.items.forEach(function(item){
       if(item.extra) return;   // додаткові — не в сумі блоку
-      blockTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ blockTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      blockTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ blockTotal += pmItemTotal(v, disc); });
     });
     var el = document.getElementById("pb-" + block.id);
     if(el){
@@ -9038,8 +9055,8 @@ function pmSave(){
   var grandTotal = 0;
   PM_BLOCKS.forEach(function(block){
     block.items.forEach(function(item){
-      grandTotal += pmFinalWithDisc(pmFinalPrice(item), disc);
-      (item.variants||[]).forEach(function(v){ grandTotal += pmFinalWithDisc(pmFinalPrice(v), disc); });
+      grandTotal += pmItemTotal(item, disc);
+      (item.variants||[]).forEach(function(v){ grandTotal += pmItemTotal(v, disc); });
     });
   });
 
@@ -9349,6 +9366,7 @@ function soDiscRateOf(selId, inpId){
   if(v.value==="custom"){ var p=parseFloat((document.getElementById(inpId)||{}).value); if(!(p>=0)) p=6; return p/100; }
   if(v.value==="regular") return 0.07;
   if(v.value==="max") return 0.13;
+  if(v.value==="own") return "own";   // «Для власних потреб» — не %, а закупка +10% (soItemTotal)
   return 0;
 }
 function soDiscRate(){ return { parts: soDiscRateOf("so-disc","so-disc-custom"), works: soDiscRateOf("so-disc-w","so-disc-w-custom") }; }
@@ -9397,6 +9415,11 @@ function soFinalPrice(item){
   return Math.round(item.buyPrice * mk * (item.qty||1));
 }
 function soFinalWithDisc(fp, discRate){ return fp ? Math.round(fp*(1-discRate)) : 0; }
+// Сума рядка запчастини ТО для клієнта з урахуванням знижки ("own" — для власних потреб)
+function soItemTotal(item, discRate){
+  if(discRate==="own") return pmOwnPrice(item);
+  return soFinalWithDisc(soFinalPrice(item), discRate);
+}
 function soWorkFinal(w){
   var disc = soDiscRate().works;
   return Math.round((w.price||0)*(w.qty||1)*(1-disc));
@@ -9704,7 +9727,7 @@ function soPartRowHtml(item, varLabel, isVariant, disc, hasVariants){
   var isClient = item.status==="client_wait"||item.status==="client_delivered";
   var isHidden = item.status==="hidden";
   var finalRaw = soFinalPrice(item);
-  var finalDisc = soFinalWithDisc(finalRaw, disc);
+  var finalDisc = soItemTotal(item, disc);
   var markup = soMarkup(item.buyPrice, item.markupType||"auto");
 
   var rowBg = pmRowStatusBg(item.status, isVariant);
@@ -10319,8 +10342,8 @@ function soUpdateSummary(){
   var disc = soDiscRate();
   var partsTotal = 0;
   soParts.forEach(function(item){
-    partsTotal += soFinalWithDisc(soFinalPrice(item), disc.parts);
-    (item.variants||[]).forEach(function(v){ partsTotal += soFinalWithDisc(soFinalPrice(v), disc.parts); });
+    partsTotal += soItemTotal(item, disc.parts);
+    (item.variants||[]).forEach(function(v){ partsTotal += soItemTotal(v, disc.parts); });
   });
   var worksTotal = 0;
   soWorks.forEach(function(w){ worksTotal += soWorkFinal(w); });
@@ -10377,7 +10400,7 @@ function soRenderProfit(disc, worksTotal){
   var TAX=0.06;
   var partsProfit=0;
   var acc=function(it){
-    var client=soFinalWithDisc(soFinalPrice(it), disc.parts);
+    var client=soItemTotal(it, disc.parts);
     if(!client) return;                         // від клієнта / приховані / без ціни — 0
     var fpz=parseFloat(it.fpz)||0;              // ФПЗ: фактична закупка з доставкою
     var buy=fpz>0 ? fpz : (it.buyPrice||0)*(it.qty||1);
@@ -10531,7 +10554,7 @@ function soSave(){
   var disc = soDiscCode();
   var discW = soDiscCodeW();
   var disc2 = soDiscRate();
-  var partsTotal=0; soParts.forEach(function(item){ partsTotal+=soFinalWithDisc(soFinalPrice(item),disc2.parts); (item.variants||[]).forEach(function(v){partsTotal+=soFinalWithDisc(soFinalPrice(v),disc2.parts);}); });
+  var partsTotal=0; soParts.forEach(function(item){ partsTotal+=soItemTotal(item, disc2.parts); (item.variants||[]).forEach(function(v){partsTotal+=soItemTotal(v, disc2.parts);}); });
   var worksTotal=0; soWorks.forEach(function(w){worksTotal+=soWorkFinal(w);});
   var rec = {
     type:"service_order",
@@ -10693,14 +10716,14 @@ function actCollectParts(){
       // ВАЖЛИВО: варіанти обробляємо ЗАВЖДИ — коли обрано «Вар2», головна «Вар1»
       // прихована, але її активний варіант має потрапити в акт (інакше сума < калькуляції).
       if(it.status!=="hidden" && (it.name || it.buyPrice)){
-        var price=pmFinalWithDisc(pmFinalPrice(it),disc);
+        var price=pmItemTotal(it, disc);
         total+=price;
         rows.push({name:it.name, avail:it.avail, status:it.status, qty:it.qty||1, uah:price});
       }
       (it.variants||[]).forEach(function(v){
         if(v.status==="hidden") return;
         if(!v.name && !v.buyPrice) return;
-        var vp=pmFinalWithDisc(pmFinalPrice(v),disc);
+        var vp=pmItemTotal(v, disc);
         total+=vp;
         rows.push({name:v.name, avail:v.avail, status:v.status, qty:v.qty||1, uah:vp, variant:true});
       });
@@ -10941,7 +10964,7 @@ function _invPushPartSo(arr, it, dr){
   var isClient=it.status==="client_wait"||it.status==="client_delivered";
   if(isClient){ if(it.name) arr.push({name:it.name, qty:it.qty||1, price:0, disc:0, sum:0, note:"від клієнта"}); return; }
   var price=soFinalPrice(it); if(!it.name && !price) return;
-  var sum=soFinalWithDisc(price, dr);
+  var sum=soItemTotal(it, dr);
   arr.push({name:it.name||"", qty:it.qty||1, price:price, disc:price-sum, sum:sum});
 }
 function _invPushPartPm(arr, it, pc){
@@ -10949,7 +10972,7 @@ function _invPushPartPm(arr, it, pc){
   var isClient=it.status==="client_wait"||it.status==="client_delivered";
   if(isClient){ if(it.name) arr.push({name:it.name, qty:it.qty||1, price:0, disc:0, sum:0, note:"від клієнта"}); return; }
   if(!it.name && !it.buyPrice && !(it.manualPrice>0)) return;
-  var price=pmFinalPrice(it); var sum=pmFinalWithDisc(price, pc);
+  var price=pmFinalPrice(it); var sum=pmItemTotal(it, pc);
   arr.push({name:it.name||"", qty:it.qty||1, price:price, disc:price-sum, sum:sum});
 }
 function invCollect(){
@@ -11122,8 +11145,8 @@ function soExecutePrint(){
   var disc = soDiscRate();
   var partsTotal=0;
   soParts.forEach(function(item){
-    partsTotal+=soFinalWithDisc(soFinalPrice(item),disc.parts);
-    (item.variants||[]).forEach(function(v){partsTotal+=soFinalWithDisc(soFinalPrice(v),disc.parts);});
+    partsTotal+=soItemTotal(item, disc.parts);
+    (item.variants||[]).forEach(function(v){partsTotal+=soItemTotal(v, disc.parts);});
   });
   var worksTotal=0; soWorks.forEach(function(w){worksTotal+=soWorkFinal(w);});
   var grandTotal=partsTotal+worksTotal;

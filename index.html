@@ -2680,10 +2680,11 @@ body.hero-on .hero-pad{margin-right:40vw}
   <div class="pay-box" style="max-width:420px">
     <div class="pay-box-t">⚙ Ставки координатора</div>
     <div style="font-size:11px;color:var(--tx3);margin:-6px 0 10px;line-height:1.5">
-      Діють на НОВІ нарахування (старі не перераховуються). Відсотки — цілим числом, наприклад 15.
+      Діють на НОВІ нарахування (старі не перераховуються). % рихтувальників — за датою нарахування: зміна діє з сьогодні. Відсотки — цілим числом, наприклад 15.
     </div>
     <div class="fld"><label>% з праці слюсарів (і денних нарахувань)</label><input type="number" id="pay-set-slu" min="0" max="99" step="0.5"/></div>
-    <div class="fld"><label>% з праці рихтувальників</label><input type="number" id="pay-set-kuz" min="0" max="99" step="0.5"/></div>
+    <div class="fld"><label>% з праці рихтувальників</label><input type="number" id="pay-set-kuz" min="0" max="99" step="0.5"/>
+      <div id="pay-set-kuz-hist" style="font-size:10.5px;color:var(--tx3);margin-top:4px;line-height:1.4"></div></div>
     <div class="fld"><label>% з прибутку сторонніх і малярних</label><input type="number" id="pay-set-ext" min="0" max="99" step="0.5"/></div>
     <div class="fld"><label>Тижнева ставка координатора, грн</label><input type="number" id="pay-set-week" min="0" step="100"/></div>
     <div class="pay-status" id="pay-set-status"></div>
@@ -12739,28 +12740,69 @@ var PAY_SHARE_SLU = 0.45;              // слюсарям 45% — ПОСТІЙ�
 var PAY_SLU_CHANGE_DATE = "2026-10-06"; // історична межа: нарахування ДО цієї дати звіряються за старими 50%
 function payShareOf(role){ return role==="slu" ? PAY_SHARE_SLU : PAY_SHARE; }
 var PAY_COORD_SHARE = 0.2;       // координатору зі слюсарних робіт (праця); редагується у ⚙ Ставки
-var PAY_COORD_SHARE_KUZ = 0.15;  // координатору з рихтувальних (кузовних) робіт; редагується у ⚙ Ставки
+var PAY_COORD_SHARE_KUZ = 0.20;  // координатору з рихтувальних (кузовних) робіт — ПОТОЧНА ставка; редагується у ⚙ Ставки
 var PAY_COORD_SHARE_EXT = 0.15;  // координатору з прибутку сторонніх і малярних; редагується у ⚙ Ставки
 var PAY_COORD_WEEK_UAH = 7000;   // тижнева ставка координатора, грн; редагується у ⚙ Ставки
 function payCoordShare(srcRole){ return srcRole==="kuz" ? PAY_COORD_SHARE_KUZ : PAY_COORD_SHARE; }
+// Ставка з праці рихтувальників ЗАЛЕЖИТЬ ВІД ДАТИ нарахування: діє останній крок з from <= дата.
+// 15% — до 01.12.2026, 20% — з 01.12.2026 (рішення власника 11.12.2026). settings/payroll.coordKuzSteps.
+// payMigrateCoordShare тримає всі coord_labor(kuz) = baseUSD × ставка на їхню дату.
+var PAY_COORD_KUZ_STEPS = [{from:"", share:0.15}, {from:"2026-12-01", share:0.20}];
+var PAY_SET_LOADED = false;
+function payCoordKuzOn(date){
+  var d = String(date || payLocalISO(new Date()));
+  var st = PAY_COORD_KUZ_STEPS, sh = st.length ? st[0].share : PAY_COORD_SHARE_KUZ;
+  st.forEach(function(x){ if((x.from||"") <= d) sh = x.share; });
+  return sh;
+}
+function payCoordShareOn(srcRole, date){ return srcRole==="kuz" ? payCoordKuzOn(date) : PAY_COORD_SHARE; }
+function payKuzStepsTxt(){
+  var st = PAY_COORD_KUZ_STEPS;
+  return st.map(function(x, i){
+    var pct = Math.round(x.share*1000)/10 + "%";
+    var nx = st[i+1];
+    if(!x.from) return (nx ? "до "+payFmtD(nx.from)+" — " : "") + pct;
+    return "з "+payFmtD(x.from)+" — "+pct;
+  }).join(" · ");
+}
+function payFmtD(iso){ var p=String(iso||"").split("-"); return p.length===3 ? p[2]+"."+p[1]+"."+p[0] : iso; }
 
 // ── Налаштування ставок координатора (settings/payroll, пише лише власник) ──
 function payApplySettings(d){
   if(!d) return;
   if(d.coordSlu>0 && d.coordSlu<1) PAY_COORD_SHARE = d.coordSlu;
-  if(d.coordKuz>0 && d.coordKuz<1) PAY_COORD_SHARE_KUZ = d.coordKuz;
+  var st = Array.isArray(d.coordKuzSteps) ? d.coordKuzSteps.filter(function(x){ return x && x.share>0 && x.share<1; })
+             .map(function(x){ return {from:String(x.from||""), share:+x.share}; })
+             .sort(function(a,b){ return a.from<b.from?-1:(a.from>b.from?1:0); }) : [];
+  if(st.length){ PAY_COORD_KUZ_STEPS = st; PAY_COORD_SHARE_KUZ = st[st.length-1].share; }
+  else if(d.coordKuz>0 && d.coordKuz<1){
+    // старі налаштування (до 11.12.2026): coordKuz — ставка ДО 01.12.2026; з 01.12 — 20% (рішення власника)
+    PAY_COORD_KUZ_STEPS = [{from:"", share:d.coordKuz}, {from:"2026-12-01", share:0.20}];
+    PAY_COORD_SHARE_KUZ = 0.20;
+  }
   if(d.coordExt>0 && d.coordExt<1) PAY_COORD_SHARE_EXT = d.coordExt;
   if(d.coordWeekUAH>0) PAY_COORD_WEEK_UAH = d.coordWeekUAH;
 }
 function payLoadSettings(){
   db.collection("settings").doc("payroll").get()
-    .then(function(doc){ if(doc.exists) payApplySettings(doc.data()); })
+    .then(function(doc){
+      var d = doc.exists ? doc.data() : null;
+      if(d) payApplySettings(d);
+      PAY_SET_LOADED = true;
+      // разово: записати історію ставки рихтувальників (15% до 01.12.2026 → 20%), щоб ⚙ Ставки її бачили
+      if(isAdmin() && (!d || !Array.isArray(d.coordKuzSteps))){
+        // поле coordKuz НЕ чіпаємо: старий код у невідкритих вкладках брав би його для ВСІЄЇ історії
+        db.collection("settings").doc("payroll").set({coordKuzSteps:PAY_COORD_KUZ_STEPS}, {merge:true}).catch(function(){});
+      }
+      if(PAY_ACCRUALS.length && payMigrateCoordShare() && document.getElementById("pay-cards")) payRenderCards();
+    })
     .catch(function(){});
 }
 function payOpenSettings(){
   if(!isAdmin()){ showToast("Лише власник"); return; }
   document.getElementById("pay-set-slu").value  = Math.round(PAY_COORD_SHARE*1000)/10;
   document.getElementById("pay-set-kuz").value  = Math.round(PAY_COORD_SHARE_KUZ*1000)/10;
+  var kh = document.getElementById("pay-set-kuz-hist"); if(kh) kh.textContent = "Історія: " + payKuzStepsTxt() + " (за датою нарахування)";
   document.getElementById("pay-set-ext").value  = Math.round(PAY_COORD_SHARE_EXT*1000)/10;
   document.getElementById("pay-set-week").value = Math.round(PAY_COORD_WEEK_UAH);
   document.getElementById("pay-set-status").textContent = "";
@@ -12772,14 +12814,24 @@ function payDoSaveSettings(){
   var d = { coordSlu:p("pay-set-slu"), coordKuz:p("pay-set-kuz"), coordExt:p("pay-set-ext"),
             coordWeekUAH:Math.round(parseFloat(document.getElementById("pay-set-week").value)||0),
             updatedAt:new Date().toISOString(), by:currentUser?currentUser.email:"" };
+  // зміна % рихтувальників — новий крок історії з СЬОГОДНІ (старіші нарахування лишаються за старою ставкою)
+  var steps = PAY_COORD_KUZ_STEPS.map(function(x){ return {from:x.from, share:x.share}; });
+  if(Math.abs(d.coordKuz - PAY_COORD_SHARE_KUZ) > 0.0001){
+    var today = payLocalISO(new Date());
+    steps = steps.filter(function(x){ return x.from < today; });
+    steps.push({from:today, share:d.coordKuz});
+  }
+  d.coordKuzSteps = steps;
   if(d.coordSlu<=0||d.coordSlu>=1||d.coordKuz<=0||d.coordKuz>=1||d.coordExt<=0||d.coordExt>=1){
     st.className="pay-status err"; st.textContent="Відсотки мають бути від 0 до 100 (наприклад 15)"; return;
   }
   st.className="pay-status"; st.textContent="Збереження...";
-  db.collection("settings").doc("payroll").set(d, {merge:true}).then(function(){
+  var dw = Object.assign({}, d); delete dw.coordKuz;   // % рихтувальників живе лише в coordKuzSteps (легасі-поле coordKuz не оновлюємо)
+  db.collection("settings").doc("payroll").set(dw, {merge:true}).then(function(){
     payApplySettings(d);
     payClose("pay-set-modal");
     showToast("Ставки координатора збережено");
+    payMigrateCoordShare();
     payRenderCards();
   }).catch(function(e){ st.className="pay-status err"; st.textContent="Помилка: "+e.message; });
 }
@@ -12847,7 +12899,6 @@ function payCoordWeek(wid){
   }).then(function(){ showToast("Нараховано "+amt.toLocaleString("uk-UA")+" грн — "+w.name+" ("+wk+")"); payLoadAll(); })
     .catch(function(e){ showToast("Помилка: "+e.message); });
 }
-var PAY_MIGRATED_COORD = false;
 var PAY_ABSENCE_FINE = 1500; // штраф за прогул, грн
 var PAY_WORKERS = [], PAY_ACCRUALS = [], PAY_PAYMENTS = [], PAY_CARS = [], PAY_CALCS = [], PAY_ATTEND = [];
 var PAY_SEL_WORKER = null, PAY_AC_REC = null;
@@ -13114,19 +13165,24 @@ function payAutoDedup(){
     .then(function(){ showToast("🧹 Прибрано дублів працівників: "+del.length); payLoadAll(); })
     .catch(function(){});
 }
-// Одноразово перерахувати координаторські бонуси з рихтувальних робіт на 15% (було 20%).
+// Координаторські бонуси з праці рихтувальників = baseUSD × ставка НА ДАТУ нарахування (payCoordKuzOn).
+// Локально — для всіх (щоб баланси були вірні), запис у базу — лише сесія власника. Лише після settings/payroll
+// (інакше дефолт із коду міг би перезаписати ставки з налаштувань). Повертає к-ть змінених.
 function payMigrateCoordShare(){
-  if(PAY_MIGRATED_COORD) return;
-  PAY_MIGRATED_COORD = true;
+  if(!PAY_SET_LOADED) return 0;
+  var n = 0, admin = isAdmin();
   PAY_ACCRUALS.forEach(function(a){
-    if(a.type==="coord_labor" && a.srcRole==="kuz" && !a.void && a.baseUSD!=null){
-      var want = Math.round(a.baseUSD*PAY_COORD_SHARE_KUZ*100)/100;
-      if(Math.abs((a.amountUSD||0)-want) > 0.01){
-        a.amountUSD = want;   // локально — щоб картки одразу показали вірно
-        db.collection("work_accruals").doc(a._id).update({amountUSD:want}).catch(function(){});
-      }
-    }
+    if(a.type!=="coord_labor" || a.srcRole!=="kuz" || a.void || a.baseUSD==null) return;
+    var want = Math.round(a.baseUSD*payCoordKuzOn(a.date)*100)/100;
+    if(Math.abs((a.amountUSD||0)-want) <= 0.01) return;
+    var up = {amountUSD:want};
+    if(a.amountUAH!=null && a.amountUSD>0) up.amountUAH = Math.round(a.amountUAH*want/a.amountUSD);
+    Object.assign(a, up);
+    n++;
+    if(admin) db.collection("work_accruals").doc(a._id).update(up).catch(function(){});
   });
+  if(n && admin) showToast("Координатор: "+n+" нарахувань з праці рихтувальників перераховано за ставкою на дату");
+  return n;
 }
 // Одноразово переконатись, що координатор (Анікін) є в системі. true = додаємо (буде reload).
 function payEnsureCoord(){
@@ -13289,7 +13345,7 @@ function payRenderLedger(){
     else if(a.type==="lamp_bonus"){ t="бонус · лампи Y011"; txt=a.workName||""; }
     else if(a.type==="mgr_parts"){ t=(a.pct!=null?a.pct+"% ":"")+"від прибутку ЗЧ"; txt=(a.carName||"")+" · "+(a.workName||""); }
     else if(a.type==="coord_week"){ t="тижнева ставка"; txt=a.workName||""; }
-    else if(a.type==="coord_labor"){ t=Math.round(payCoordShare(a.srcRole)*100)+"% з праці"; txt=(a.srcWorkerName||"")+" · "+(a.carName||"")+" · "+(a.workName||""); }
+    else if(a.type==="coord_labor"){ t=Math.round(payCoordShareOn(a.srcRole, a.date)*100)+"% з праці"; txt=(a.srcWorkerName||"")+" · "+(a.carName||"")+" · "+(a.workName||""); }
     else if(a.type==="coord_ext"){ t=Math.round(PAY_COORD_SHARE_EXT*100)+"% "+((a.src==="mal"||a.src==="to_mal")?"малярні":"сторонні"); txt=(a.carName||"")+" · "+(a.workName||""); }
     else if(a.type==="reserve"){ t="🔒 бронь (ставка)"; txt=(a.carName||"")+" · "+(a.workName||"")+" ("+(a.partPct||0)+"%) · "+payFmt(payNative(a,cur),cur)+" — без оплати"; }
     rows.push({id:a._id, kind:"acc", vd:!!a.void, by:a.voidedBy||"", d:a.date, t:t, txt:txt, v:(a.type==="reserve"?0:payNative(a,cur)), editable:(a.type!=="coord_labor"&&a.type!=="coord_ext"), dkind:"acc"});
@@ -13393,7 +13449,7 @@ function payAuditFix(calcId, role, over){
   var target=accs[0];
   var newAmt=Math.round(((target.amountUSD||0)-over)*100)/100; if(newAmt<0) newAmt=0;
   var ups=[ db.collection("work_accruals").doc(target._id).update({amountUSD:newAmt}) ];
-  PAY_ACCRUALS.forEach(function(x){ if(x.srcAccrualId===target._id && !x.void){ var v=Math.round(newAmt*payCoordShare(x.srcRole)*100)/100; ups.push(db.collection("work_accruals").doc(x._id).update({amountUSD:v})); } });
+  PAY_ACCRUALS.forEach(function(x){ if(x.srcAccrualId===target._id && !x.void){ var v=Math.round(newAmt*payCoordShareOn(x.srcRole, x.date)*100)/100; ups.push(db.collection("work_accruals").doc(x._id).update({amountUSD:v, baseUSD:newAmt})); /* baseUSD — щоб payMigrateCoordShare не відкотив */ } });
   Promise.all(ups).then(function(){ showToast("Виправлено: −"+over.toFixed(2)+" $"); payLoadAll(); }).catch(function(e){ showToast("Помилка: "+e.message); });
 }
 function payAuditVoid(calcId, role, workUid){
@@ -13887,11 +13943,11 @@ function payDailyAccrue(){
       refs.forEach(function(ref, i){
         var a = batch[i];
         payCoordsFor(a.date).forEach(function(co){
-          var bUAH = Math.round((a.amountUAH||0)*payCoordShare(a.role));
+          var bUAH = Math.round((a.amountUAH||0)*payCoordShareOn(a.role, a.date));
           extra.push({ workerId:co._id, workerName:co.name, role:"coord", type:"coord_labor", rate:a.rate,
             srcAccrualId:ref.id, srcWorkerId:a.workerId, srcWorkerName:a.workerName, srcRole:a.role,
             calcId:a.calcId||"", carName:a.carName||"", vin:a.vin||"", workName:a.workName,
-            baseUSD:a.amountUSD, amountUAH:bUAH, amountUSD:Math.round((a.amountUSD*payCoordShare(a.role))*100)/100,
+            baseUSD:a.amountUSD, amountUAH:bUAH, amountUSD:Math.round((a.amountUSD*payCoordShareOn(a.role, a.date))*100)/100,
             date:a.date, author:currentUserName||"", authorEmail:currentUser?currentUser.email:"" });
         });
       });
@@ -13951,7 +14007,7 @@ function payEnsureTutWeekly(){
     // координатор НА ДАТУ тижня (до 09.11 — Анікін) — частка з праці слюсаря
     var extra=[];
     payCoordsFor(WK_END).forEach(function(co){
-      var sh=payCoordShare(w.role);
+      var sh=payCoordShareOn(w.role, WK_END);
       extra.push(db.collection("work_accruals").add({
         workerId:co._id, workerName:co.name, role:"coord", type:"coord_labor", rate:rate,
         srcAccrualId:ref.id, srcWorkerId:w._id, srcWorkerName:w.name, srcRole:w.role,
@@ -14046,7 +14102,7 @@ function payWeekDo(){
     if(w.role!=="slu" && w.role!=="kuz") return null;
     var extra=[];
     payCoordsFor(today).forEach(function(co){
-      var sh=payCoordShare(w.role);
+      var sh=payCoordShareOn(w.role, today);
       extra.push(db.collection("work_accruals").add({
         workerId:co._id, workerName:co.name, role:"coord", type:"coord_labor", rate:rate,
         srcAccrualId:ref.id, srcWorkerId:w._id, srcWorkerName:w.name, srcRole:w.role,
@@ -14231,7 +14287,7 @@ function payDoAccrue(){
           extra.push({ workerId:co._id, workerName:co.name, role:"coord", type:"coord_labor", rate:acRate,
             srcAccrualId:ref.id, srcWorkerId:a.workerId, srcWorkerName:a.workerName, srcRole:a.role,
             calcId:a.calcId, carName:a.carName, vin:a.vin, workName:a.workName,
-            baseUSD:a.amountUSD, amountUSD:Math.round(a.amountUSD*payCoordShare(a.role)*100)/100,
+            baseUSD:a.amountUSD, amountUSD:Math.round(a.amountUSD*payCoordShareOn(a.role, a.date)*100)/100,
             date:a.date, author:currentUserName||"", authorEmail:currentUser?currentUser.email:"" });
         });
       });

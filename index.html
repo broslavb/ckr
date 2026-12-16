@@ -11745,6 +11745,7 @@ function cashRenderTable(){
         '<input class="cash-edit-inp" value="'+escH(op.desc||"")+'" placeholder="Опис..." '+
         'onchange="cashUpdateOp(\''+op._id+'\',\'desc\',this.value)" style="width:100%"/>'+
         (op.exec ? '<div style="font-size:10px;color:var(--tx3);padding:1px 0 0 2px">👤 '+escH(op.exec)+'</div>' : '')+
+        (op.overhead ? '<div style="font-size:10px;color:var(--tx3);padding:1px 0 0 2px" title="Списано з Малярок у накладні ЦКР">📤 накладні ЦКР</div>' : '')+
       '</td>'+
       '<td class="'+(op.type==="+"?"cash-amt-plus":"cash-amt-minus")+'">'+
         (op.type==="+"?"+":"−")+' '+(op.amount||0).toLocaleString("uk-UA")+" грн"+
@@ -14700,7 +14701,7 @@ function statsRender(){
     STATS_CASH.forEach(function(o){
       if((o.date||"").slice(0,7)!==mo) return;
       if(/^(Зарплата|Аванс|Розстрочка|Малярка)/.test(o.desc||"") || o.paint) return;   // малярки — вже у факті Робіт
-      if(o.vin||o.car) return;
+      if((o.vin||o.car) && !o.overhead) return;   // overhead — списано в накладні ЦКР (Малярки), авто не несе
       cShopA += (o.amount||0);
     });
     var netA = aGross - ovhTotA - cShopA;
@@ -14771,7 +14772,7 @@ function statsRender(){
     if((o.date||"").slice(0,7)!==mo) return;
     if(/^(Зарплата|Аванс|Розстрочка|Малярка)/.test(o.desc||"") || o.paint) return;   // виплати — в зарплатах; малярки — у факті Робіт
     var amt=o.amount||0;
-    if(o.vin||o.car){ if(o.linked) cCar+=amt; else cCarUn+=amt; } else cShop+=amt;
+    if((o.vin||o.car) && !o.overhead){ if(o.linked) cCar+=amt; else cCarUn+=amt; } else cShop+=amt;   // overhead — накладні ЦКР
   });
   // Собівартість ПРОДАНИХ ЗЧ: для калькуляцій ЗЧ, за якими оплата ПОЧАЛАСЬ цього місяця
   // (перша оплата в mo), віднімаємо закупку їхніх деталей. Так закупка йде слід у слід за доходом.
@@ -15420,6 +15421,35 @@ function paintTaxiSync(){
   }).catch(function(){});
 }
 function paintJobExtras(j){ return (j.extras||[]).reduce(function(s,x){ return s+(x.amount||0); }, 0); }
+// Останнє ЗАКРИТЕ авто у маляра з VIN цієї витрати (підказка в червоному блоці)
+function paintTaxiClosedJob(o){
+  var vin = String(o.vin||"").toUpperCase().trim(); if(!vin) return null;
+  return PAINT_JOBS.filter(function(j){ return j.status==="closed" && String(j.vin||"").toUpperCase().trim()===vin; })
+    .sort(function(a,b){ return (b.closedDate||"").localeCompare(a.closedDate||""); })[0] || null;
+}
+function paintPainterName(pid){ var p = PAINTERS.find(function(x){ return x._id===pid; }); return p ? p.name : "маляра"; }
+// «📤 Списати в накладні ЦКР»: таксі/витрата по малярці, якій нема куди привʼязатись (авто вже закрите
+// у маляра або до маляра не поїде). Операція Каси → linked:true (більше ніде не висить: ні в Малярках,
+// ні в ТО), overhead:true — Статистика рахує її як «Закупки для СТО (каса)» (без авто), а не губить.
+// id="*" — усі з червоного блоку.
+function paintTaxiOverhead(id){
+  if(!isAdmin()){ showToast("Лише власник"); return; }
+  var list = id==="*" ? PAINT_TAXI.slice() : PAINT_TAXI.filter(function(o){ return o._id===id; });
+  if(!list.length) return;
+  var sum = list.reduce(function(s,o){ return s+Math.round(o.amount||0); }, 0);
+  var txt = list.map(function(o){ return "• "+(o.car||o.vin||"без авто")+" — "+paintFmt(o.amount||0)+" грн ("+(o.date||"")+")"; }).join("\n");
+  if(!confirm("Списати в накладні ЦКР "+paintFmt(sum)+" грн?\n\n"+txt+"\n\nВитрата більше не чекатиме авто у маляра і не піде у факт малярки чи калькуляцію. У Статистиці — «Закупки для СТО (каса)».")) return;
+  var by = (currentUser && currentUser.email) || "", at = new Date().toISOString();
+  Promise.all(list.map(function(o){
+    return db.collection("cash_operations").doc(o._id).update({linked:true, overhead:true, overheadBy:by, overheadAt:at});
+  })).then(function(){
+    var ids = {}; list.forEach(function(o){ ids[o._id]=1; });
+    PAINT_TAXI = PAINT_TAXI.filter(function(o){ return !ids[o._id]; });
+    if(typeof CASH_OPS!=="undefined") CASH_OPS.forEach(function(op){ if(ids[op._id]){ op.linked=true; op.overhead=true; } });
+    paintRender();
+    showToast("📤 Списано в накладні ЦКР: "+paintFmt(sum)+" грн");
+  }).catch(function(e){ showToast("Помилка: "+e.message); });
+}
 
 // ── Рендер ──
 // Фото авто для Малярок: VIN → фото (плани + авто «В роботі»), кеш на сесію
@@ -15451,12 +15481,18 @@ function paintRender(){
     det.style.display = "none"; tiles.style.display = "";
     if(top) top.innerHTML = isAdmin() ? '<button class="btn btn-o" onclick="paintAddPainter()">＋ Малярка</button>' : '';
     // Таксі (малярка), що чекають авто у маляра — червоним угорі
+    var ovhBtn = function(id, lbl){ return isAdmin() ? ' <button type="button" class="pm-hidden-btn" style="margin-left:6px" onclick="paintTaxiOverhead(\''+id+'\')" title="Авто вже закрите / не поїде до маляра — витрата стає загальною накладною ЦКР (у Статистиці — «Закупки для СТО»)">'+lbl+'</button>' : ''; };
     var pendH = PAINT_TAXI.length
       ? '<div style="grid-column:1/-1;border:1.5px solid var(--rd);border-radius:12px;padding:10px 14px;background:rgba(214,51,108,.07);font-size:12.5px;color:var(--rd)">'
         + '<b>🚕 Таксі (малярка) з Каси — чекає авто у маляра:</b><br>'
-        + PAINT_TAXI.map(function(o){ return '• '+escH(o.car||o.vin||"⚠ без авто")+' — <b>'+paintFmt(o.amount||0)+' грн</b> ('+escH(o.date||"")+(o.desc?' · '+escH(o.desc):'')+')'; }).join('<br>')
-        + '<div style="color:var(--tx3);margin-top:4px">Загоніть авто до маляра — витрата привʼяжеться до нього автоматично.'
-        + (PAINT_TAXI.some(function(o){ return !(o.vin||"").trim(); }) ? ' Операції <b>без авто/VIN</b> привʼязати неможливо — видаліть у Касі та внесіть заново, обравши авто зі списку.' : '')
+        + PAINT_TAXI.map(function(o){
+            var cj = paintTaxiClosedJob(o);
+            var cjH = cj ? ' <span style="color:var(--tx3)">· авто вже закрите у '+escH(paintPainterName(cj.painterId))+(cj.closedDate?' '+escH(cj.closedDate):'')+'</span>' : '';
+            return '<div style="padding:2px 0">• '+escH(o.car||o.vin||"⚠ без авто")+' — <b>'+paintFmt(o.amount||0)+' грн</b> ('+escH(o.date||"")+(o.desc?' · '+escH(o.desc):'')+')'+cjH+ovhBtn(o._id, '📤 Списати в накладні ЦКР')+'</div>';
+          }).join('')
+        + (isAdmin() && PAINT_TAXI.length>1 ? '<div style="margin-top:6px"><button type="button" class="pm-hidden-btn" onclick="paintTaxiOverhead(\'*\')">📤 Списати всі ('+PAINT_TAXI.length+') в накладні ЦКР</button></div>' : '')
+        + '<div style="color:var(--tx3);margin-top:4px">Загоніть авто до маляра — витрата привʼяжеться до нього автоматично. Якщо авто вже закрите (або до маляра не поїде) — «📤 Списати в накладні ЦКР»: витрата стане загальною, без авто.'
+        + (PAINT_TAXI.some(function(o){ return !(o.vin||"").trim(); }) ? ' Операції <b>без авто/VIN</b> привʼязати неможливо — видаліть у Касі та внесіть заново, обравши авто зі списку, або спишіть у накладні.' : '')
         + '</div></div>'
       : '';
     tiles.innerHTML = pendH + PAINTERS.filter(function(p){ return p.active!==false; }).map(function(p){

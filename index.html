@@ -2540,13 +2540,13 @@ body.hero-on .hero-pad{margin-right:40vw}
     </div>
     <div class="pay-hint">
       Деталі на продаж через avto.pro. Додавати — кнопкою 🏷 у рядках Запчастин/ТО або «＋ Додати вручну»; клік по рядку — редагування.
-      Зміни потрапляють на avto.pro після «🚀 Опублікувати» (публікує власник) — avto.pro забирає прайс раз на день.
+      Зміни потрапляють на avto.pro після «🚀 Опублікувати» (власник або менеджер ЗЧ; на кожному пристрої один раз вписати токен — посилання «токен») — avto.pro забирає прайс раз на день.
       Комісія менеджеру ЗЧ з продажу: наша деталь 10%, під реалізацію 5% — не більше 400 грн за шт; нараховується в Зарплату в день «✓ Завершено».
     </div>
     <div id="sale-list-body" style="overflow-x:auto"></div>
     <div id="sale-orders-body" style="overflow-x:auto;display:none"></div>
     <div id="sale-pub-url" style="display:none;margin-top:12px;font-size:11px;color:var(--tx3)">Посилання для автооновлення avto.pro («Через удаленный сервер», раз на день):
-      <b style="user-select:all">https://broslavb.github.io/ckr/sale/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
+      <b style="user-select:all">https://broslavb.github.io/avtopro-price/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
   </div>
 </div>
 
@@ -12139,9 +12139,10 @@ var QOP_TITLES={paintadv:"🎨 Аванс малярці", glass:"🪟 Демо�
 // ── СКЛАД ПРОДАЖУ (avto.pro) ─────────────────────────────────────────────────
 // Зайві деталі з авто → колекція sale_stock → CSV у форматі прайса avto.pro:
 // Производитель;Код;Цена($);Количество;Описание;Б/У;Реставрация;Фото;вага;габарити.
-// Публікація: файл sale/price.csv пишеться у репо broslavb/ckr через GitHub API
-// (токен зберігається ЛИШЕ в localStorage пристрою власника) → avto.pro
-// автооновлення «Через удаленный сервер» тягне https://broslavb.github.io/ckr/sale/price.csv
+// Публікація: price.csv пишеться в ОКРЕМИЙ репо broslavb/avtopro-price через GitHub API
+// (токен — у localStorage пристрою власника / менеджера ЗЧ) → avto.pro автооновлення
+// «Через удаленный сервер» тягне https://broslavb.github.io/avtopro-price/price.csv.
+// Окремий репо — щоб токен мав права ЛИШЕ на прайс: ним не змінити сам застосунок CKR.
 var SALE_ITEMS=[], SALE_LOADED=false, SALE_SRC=null, SALE_EDIT_ID=null;
 var SALE_BRANDS=["BMW","VAG","MERCEDES","NISSAN","INFINITI","TOYOTA","LEXUS","HONDA","ACURA","MAZDA","HYUNDAI","KIA","LAND ROVER","JAGUAR","PORSCHE","CHRYSLER","JEEP","DODGE","FORD","CHEVROLET","GM","TESLA","SUBARU","MITSUBISHI","VOLVO","4MAX","SIGNEDA","DEPO","FPS","GORDON","MARKET (OEM)"];
 function saleCanUse(){ return can("sale"); }
@@ -12291,7 +12292,7 @@ function saleListFoot(){
   var n=SALE_ITEMS.reduce(function(s,i){return s+(i.qty||0);},0);
   var sum=SALE_ITEMS.reduce(function(s,i){return s+(i.priceUSD||0)*(i.qty||0);},0);
   if(SALE_VIEW==="stock") document.getElementById("sale-list-info").textContent=SALE_ITEMS.length+" позицій · "+n+" шт · на "+Math.round(sum).toLocaleString("uk-UA")+" $";
-  var gh=document.getElementById("sale-gh-wrap"); if(gh) gh.style.display=isAdmin()?"inline-flex":"none";
+  var gh=document.getElementById("sale-gh-wrap"); if(gh) gh.style.display=saleCanUse()?"inline-flex":"none";
   var u=document.getElementById("sale-pub-url"); if(u) u.style.display=(isAdmin() && SALE_VIEW==="stock")?"":"none";
   var b=document.getElementById("sale-pub-btn"); if(b) b.textContent="🚀 Опублікувати"+(saleGhToken()?"":" (потрібен токен)");
 }
@@ -12362,16 +12363,23 @@ function saleImport(file){
 }
 
 // Публікація прайса на GitHub Pages (для автооновлення avto.pro «Через удаленный сервер»)
-var SALE_GH_REPO="broslavb/ckr", SALE_GH_PATH="sale/price.csv";
-function saleGhToken(){ try{ return localStorage.getItem("ckr_gh_token")||""; }catch(e){ return ""; } }
+var SALE_GH_REPO="broslavb/avtopro-price", SALE_GH_PATH="price.csv";
+// Новий ключ: старий ckr_gh_token мав запис на ВЕСЬ репо ckr — прибираємо його з браузера
+var SALE_GH_KEY="ckr_price_token";
+try{ localStorage.removeItem("ckr_gh_token"); }catch(e){}
+function saleGhToken(){ try{ return localStorage.getItem(SALE_GH_KEY)||""; }catch(e){ return ""; } }
 function saleGhSetToken(){
-  var t=prompt("GitHub токен (fine-grained, права Contents: Read/Write ЛИШЕ на репозиторій ckr).\nЗберігається тільки в браузері цього пристрою:", saleGhToken()||"");
+  // Збережений токен у поле НЕ підставляємо — секрет не показуємо; видно лише його кінець
+  var cur=saleGhToken();
+  var t=prompt("GitHub токен (fine-grained, права Contents: Read/Write ЛИШЕ на репозиторій avtopro-price).\n"
+    +"Зберігається тільки в браузері цього пристрою.\n"
+    +(cur ? "Зараз збережено: …"+cur.slice(-4)+" — «Скасувати», щоб лишити; порожнє + OK — прибрати." : "Вставте токен:"), "");
   if(t===null) return;
-  try{ localStorage.setItem("ckr_gh_token",(t||"").trim()); }catch(e){}
+  try{ localStorage.setItem(SALE_GH_KEY,(t||"").trim()); }catch(e){}
   saleListFoot(); showToast(t?"Токен збережено на цьому пристрої":"Токен прибрано");
 }
 function salePublish(){
-  if(!isAdmin()){ showToast("Лише власник"); return; }
+  if(!saleCanUse()){ showToast("Лише власник або менеджер ЗЧ"); return; }
   var tok=saleGhToken();
   if(!tok){ saleGhSetToken(); return; }
   var go=function(){

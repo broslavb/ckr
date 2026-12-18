@@ -1002,6 +1002,27 @@ input, select, button, .btn, .pp-inp, .cinp,
 /* Адмін-поля на екрані: видимі лише власнику (body.is-adm ставить applyPerms) */
 .adm-fld{display:none}
 body.is-adm .adm-fld{display:block}
+/* Склад продажу: перемикач Склад/Продажі + таблиця продажів (sale_orders) */
+.sale-vw{display:inline-flex;background:var(--bg3);border-radius:999px;padding:3px;gap:2px}
+.sale-vw button{border:0;background:transparent;font:inherit;font-size:12px;font-weight:700;color:var(--tx2);padding:5px 12px;border-radius:999px;cursor:pointer}
+.sale-vw button.on{background:var(--bg2);color:var(--tx);box-shadow:var(--shadow)}
+.sale-vw button span{margin-left:5px;background:var(--ac);color:#fff;border-radius:999px;padding:0 6px;font-size:10px}
+.sord-t{width:100%;border-collapse:collapse;font-size:12px;min-width:880px}
+.sord-t th{text-align:left;color:var(--tx3);font-size:10px;text-transform:uppercase;padding:4px 6px;font-weight:700;letter-spacing:.03em}
+.sord-t td{padding:7px 6px;border-top:1px solid var(--bd);vertical-align:top}
+.sord-t tr.sord-sec td{background:var(--bg3);font-weight:800;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx2);padding:5px 8px}
+.sord-t tr.cx td{opacity:.45}
+.sord-t .r{text-align:right;white-space:nowrap}
+.sord-t .sm{font-size:10.5px;color:var(--tx3)}
+.sord-b{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap;background:var(--bg3);color:var(--tx2)}
+.sord-b.own{background:var(--acd);color:var(--ac)}
+.sord-b.cons{background:rgba(232,117,10,.13);color:#b35a00}
+.sord-b.ok{background:rgba(14,159,110,.12);color:var(--gr)}
+.sord-acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.sord-acts button{border:1px solid var(--bd);background:var(--bg2);border-radius:8px;font:inherit;font-size:11px;font-weight:700;padding:3px 8px;cursor:pointer;color:var(--tx2);white-space:nowrap}
+.sord-acts button.go{background:var(--gr);border-color:var(--gr);color:#fff}
+.sord-acts button:hover{border-color:var(--bda)}
+.sale-sell-btn{border:1px solid var(--bd);background:var(--bg2);border-radius:8px;font:inherit;font-size:11px;font-weight:700;padding:2px 7px;cursor:pointer;color:var(--gr);margin-right:6px}
 #pay-set-btn{display:none}
 body.is-adm #pay-set-btn{display:inline-block}
 
@@ -2360,6 +2381,10 @@ body.hero-on .hero-pad{margin-right:40vw}
       </div>
       <div class="fld"><label>Опис (бачить покупець на avto.pro)</label><textarea id="sale-desc" rows="2" style="width:100%;box-sizing:border-box;resize:vertical;font-family:inherit"></textarea></div>
       <div class="fld"><label>Фото (URL, кілька — через кому; можна лишити пустим)</label><input id="sale-photo" placeholder="https://..."/></div>
+      <div class="adm-fld" style="padding:8px 10px;border:1px dashed var(--bda);border-radius:10px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer"><input type="checkbox" id="sale-consign"/> Під реалізацію — деталь клієнта (комісія менеджеру 5%)</label>
+        <input id="sale-consign-note" placeholder="Чия деталь / кому віддати гроші — на avto.pro не йде" style="margin-top:6px;width:100%;box-sizing:border-box"/>
+      </div>
     </div>
     <div id="sale-status" style="margin-top:8px;font-size:12px"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
@@ -2375,10 +2400,22 @@ body.hero-on .hero-pad{margin-right:40vw}
   <div style="background:var(--bg2);border-radius:14px;padding:20px 22px;width:min(96vw,980px);max-height:92vh;overflow-y:auto;box-sizing:border-box;box-shadow:0 8px 40px rgba(0,0,0,.3)">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
       <div style="font-size:15px;font-weight:800">🏷 Склад продажу — avto.pro</div>
+      <span class="sale-vw">
+        <button id="sale-vw-stock" class="on" onclick="saleListView('stock')">📦 Склад</button>
+        <button id="sale-vw-sales" onclick="saleListView('sales')">💰 Продажі<span id="sale-vw-cnt" style="display:none"></span></button>
+      </span>
       <div id="sale-list-info" style="font-size:12px;color:var(--tx3)"></div>
     </div>
     <div id="sale-list-body" style="overflow-x:auto"></div>
-    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
+    <div id="sale-orders-body" style="overflow-x:auto;display:none"></div>
+    <div id="sale-sales-foot" style="display:none;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-p" onclick="saleSellOpen(null)">＋ Продаж</button>
+      <button class="btn btn-o" onclick="saleTrackAll(false)" title="Оновити статуси посилок з Нової Пошти">⟳ Статуси НП</button>
+      <span style="font-size:11px;color:var(--tx3)">Комісія менеджеру ЗЧ: наша деталь 10%, під реалізацію 5% — не більше 400 грн за шт. Нараховується в Зарплату в день «✓ Завершено».</span>
+      <span style="flex:1"></span>
+      <button class="btn btn-o" onclick="saleListClose()">Закрити</button>
+    </div>
+    <div id="sale-stock-foot" style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
       <button class="btn btn-o" onclick="saleOpen()">＋ Додати вручну</button>
       <button class="btn btn-p" onclick="saleCSV()">⬇ CSV для avto.pro</button>
       <button class="btn btn-o" onclick="document.getElementById('sale-imp-file').click()" title="Разовий імпорт поточного складу з avto.pro (формат прайса, роздільник ;)">⬆ Імпорт CSV</button>
@@ -2392,6 +2429,47 @@ body.hero-on .hero-pad{margin-right:40vw}
     </div>
     <div id="sale-pub-url" style="display:none;margin-top:8px;font-size:11px;color:var(--tx3)">Посилання для автооновлення avto.pro («Через удаленный сервер», раз на день):
       <b style="user-select:all">https://broslavb.github.io/ckr/sale/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
+  </div>
+</div>
+
+<!-- СКЛАД ПРОДАЖУ: продаж позиції (колекція sale_orders) → комісія менеджеру ЗЧ -->
+<div id="sale-sell-modal" style="display:none;position:fixed;z-index:546;inset:0;background:rgba(0,0,0,.45);align-items:center;justify-content:center">
+  <div style="background:var(--bg2);border-radius:14px;padding:20px 22px;width:min(94vw,540px);max-height:92vh;overflow-y:auto;box-sizing:border-box;box-shadow:0 8px 40px rgba(0,0,0,.3)">
+    <div id="ss-title" style="font-size:15px;font-weight:800;margin-bottom:4px">💰 Продаж зі складу</div>
+    <div id="ss-sub" style="font-size:11px;color:var(--tx3);margin-bottom:12px"></div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="fld" id="ss-pick-wrap"><label>Деталь зі складу</label><select id="ss-pick" onchange="saleSellPick()" style="width:100%"></select></div>
+      <div id="ss-manual" style="display:none;flex-direction:column;gap:8px">
+        <div style="display:flex;gap:8px">
+          <div class="fld" style="flex:1"><label>Виробник (бренд)</label><input id="ss-brand" list="sale-brands" style="text-transform:uppercase"/></div>
+          <div class="fld" style="flex:1"><label>Код (артикул)</label><input id="ss-code"/></div>
+        </div>
+        <div class="fld"><label>Назва / опис</label><input id="ss-desc"/></div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <div class="fld" style="width:80px"><label>К-ть</label><input id="ss-qty" type="number" min="1" value="1" oninput="saleSellCalc()"/></div>
+        <div class="fld" style="flex:1"><label>Ціна продажу за шт, грн</label><input id="ss-price" type="number" min="0" step="1" oninput="saleSellCalc()" style="font-weight:700"/></div>
+        <div style="flex:1;padding-bottom:8px;font-size:13px">Сума: <b id="ss-sum">0 грн</b></div>
+      </div>
+      <div class="fld"><label>Чия деталь</label>
+        <select id="ss-kind" onchange="saleSellCalc()" style="width:100%">
+          <option value="own">Наша — комісія 10% (не більше 400 грн/шт)</option>
+          <option value="consign">Під реалізацію (клієнта) — комісія 5% (не більше 400 грн/шт)</option>
+        </select>
+        <div id="ss-kind-hint" style="font-size:10px;color:var(--tx3);margin-top:3px"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <div class="fld" style="flex:1"><label>№ замовлення avto.pro</label><input id="ss-order" placeholder="10900057 або посилання"/></div>
+        <div class="fld" style="flex:1"><label>ТТН Нової Пошти</label><input id="ss-ttn" placeholder="20450..." inputmode="numeric"/></div>
+      </div>
+      <div class="fld"><label>Примітка</label><input id="ss-note"/></div>
+      <div id="ss-bonus" style="padding:9px 12px;border-radius:10px;background:var(--bg3);font-size:12px;line-height:1.5"></div>
+    </div>
+    <div id="ss-status" style="margin-top:8px;font-size:12px"></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn btn-p" id="ss-save-btn" onclick="saleSellSave()" style="flex:1">Зберегти продаж</button>
+      <button class="btn btn-o" onclick="saleSellClose()">Скасувати</button>
+    </div>
   </div>
 </div>
 
@@ -5511,6 +5589,8 @@ function homeRender(){
     {i:hsvg("<path d='M19 11c1.2 0 2-.9 2-2s-2-4-2-4-2 2.9-2 4 .8 2 2 2zM3 5h10v6H3zM8 11v4a2 2 0 0 0 2 2h4v4'></path>"), t:"Малярки", d:"Аванси, депозити, факт робіт", a:"#d6336c", r:"214,51,108", cap:"paint", go:"homeGo('paint','tab-paint-btn')"},
     {i:hsvg("<rect x='4' y='3' width='16' height='18' rx='3'></rect><path d='M9 16V8h3.5a2.5 2.5 0 0 1 0 5H9'></path>"), t:"Парковка", d:"Облік стоянки авто", a:"#0b8fb4", r:"11,143,180", cap:"parking", go:"homeGo('parking','tab-parking-btn')"},
     {i:hsvg("<path d='M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z'></path>"), t:"Лампи", d:"LED DETAILING · склад і продажі", a:"#d99a06", r:"217,154,6", cap:"lamps", go:"homeGo('lamps','tab-lamps-btn')"},
+    {i:hsvg("<path d='M6 7h12l1 13H5L6 7z'></path><path d='M9 7a3 3 0 0 1 6 0'></path>"), t:"Склад avto.pro", d:"Деталі на продаж, продажі й комісія", a:"#e8750a", r:"232,117,10", vis:"sale", go:"saleListOpen('stock')",
+     chips:[{t:"Склад",go:"saleListOpen('stock')"},{t:"Продажі",go:"saleListOpen('sales')"}]},
     {i:hsvg("<path d='M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8'></path>"), t:"Отримання", d:"Замовлені запчастини в дорозі", a:"#7c5cf0", r:"124,92,240", go:"homeGo('receive','tab-receive-btn')"},
     {i:hsvg("<rect x='3' y='4' width='18' height='5' rx='1'></rect><path d='M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4'></path>"), t:"Архів", d:"Завершені та видані авто", a:"#607d8b", r:"96,125,139", go:"homeGo('archive','tab-archive-btn')"},
     {i:hsvg("<path d='M4 20V10M10 20V4M16 20v-7M21 20H3'></path>"), t:"Статистика", d:"Прибуток по завершених авто", a:"#0b8fb4", r:"11,143,180", cap:"stats", go:"homeGo('stats','tab-stats-btn')"},
@@ -5519,6 +5599,7 @@ function homeRender(){
   ];
   g.innerHTML = T.map(function(o){
     if(o.cap && !can(o.cap)) return "";
+    if(o.vis==="sale" && !saleCanUse()) return "";
     var chips = "";
     if(o.chips){
       chips = '<div class="ht-chips">'+o.chips.filter(function(c){ return !c.cap || can(c.cap); }).map(function(c){
@@ -12082,6 +12163,8 @@ function saleOpen(pre){
   document.getElementById("sale-desc").value=pre.desc||"";
   document.getElementById("sale-used").checked=!!pre.used;
   document.getElementById("sale-photo").value=pre.photo||"";
+  document.getElementById("sale-consign").checked=!!pre.consign;
+  document.getElementById("sale-consign-note").value=pre.consignNote||"";
   saleSt("");
   document.getElementById("sale-modal").style.display="flex";
   setTimeout(function(){ var f=document.getElementById(SALE_EDIT_ID?"sale-price":(pre.code?"sale-brand":"sale-code")); if(f) f.focus(); },60);
@@ -12089,7 +12172,8 @@ function saleOpen(pre){
 function saleEdit(i){
   var it=SALE_ITEMS[i]; if(!it) return;
   saleOpen({_id:it._id, brand:it.brand, code:it.code, priceUSD:it.priceUSD, qty:it.qty,
-    desc:it.desc, used:it.used, photo:it.photo, car:it.car, vin:it.vin});
+    desc:it.desc, used:it.used, photo:it.photo, car:it.car, vin:it.vin,
+    consign:it.consign, consignNote:it.consignNote});
 }
 function saleFromItem(item, car, vin){
   var rate=usdRate||44.1;
@@ -12128,6 +12212,10 @@ function saleSave(){
     var upd={ brand:brand, code:code, priceUSD:price, qty:qty, desc:desc,
       used:document.getElementById("sale-used").checked,
       photo:document.getElementById("sale-photo").value.trim() };
+    if(isAdmin()){   // «під реалізацію» (комісія 5%) ставить лише власник
+      upd.consign=document.getElementById("sale-consign").checked;
+      upd.consignNote=document.getElementById("sale-consign-note").value.trim();
+    }
     db.collection("sale_stock").doc(SALE_EDIT_ID).update(upd).then(function(){
       SALE_ITEMS.forEach(function(it){ if(it._id===SALE_EDIT_ID) Object.assign(it,upd); });
       SALE_ITEMS.sort(function(a,b){ return (a.brand||"").localeCompare(b.brand||"") || (a.code||"").localeCompare(b.code||""); });
@@ -12141,6 +12229,8 @@ function saleSave(){
     brand:brand, code:code, priceUSD:price, qty:qty, desc:desc,
     used:document.getElementById("sale-used").checked,
     photo:document.getElementById("sale-photo").value.trim(),
+    consign:isAdmin() && document.getElementById("sale-consign").checked,
+    consignNote:isAdmin() ? document.getElementById("sale-consign-note").value.trim() : "",
     car:(SALE_SRC&&SALE_SRC.car)||"", vin:(SALE_SRC&&SALE_SRC.vin)||"",
     date:new Date().toISOString().slice(0,10), ts:Date.now(),
     author:currentUserName||"", authorEmail:currentUser?currentUser.email:""
@@ -12157,10 +12247,13 @@ function saleLoad(){
     SALE_LOADED=true;
   });
 }
-function saleListOpen(){
+function saleListOpen(view){
   if(!saleCanUse()){ showToast("Лише власник або менеджер ЗЧ"); return; }
+  if(view) SALE_VIEW=view;
   document.getElementById("sale-list-modal").style.display="flex";
+  saleListView(SALE_VIEW);
   document.getElementById("sale-list-body").innerHTML='<div style="padding:20px;color:var(--tx3)">Завантаження...</div>';
+  saleOrdersLoad();
   saleLoad().then(saleListRender).catch(function(e){
     document.getElementById("sale-list-body").innerHTML='<div style="padding:20px;color:var(--rd)">Помилка: '+escH(e.message)+'<br>Ймовірно, у Firestore немає правила для колекції <b>sale_stock</b> (read/write залогіненим, як parking).</div>';
   });
@@ -12175,12 +12268,12 @@ function saleListRender(){
       h+='<tr onclick="saleEdit('+i+')" title="Клік — редагувати" style="border-top:1px solid var(--bd);cursor:pointer'+((it.qty||0)<=0?';opacity:.45':'')+'">'+
         '<td style="padding:5px 6px;font-weight:700;white-space:nowrap">'+escH(it.brand||"")+'</td>'+
         '<td style="font-family:var(--mono);white-space:nowrap">'+escH(it.code||"")+'</td>'+
-        '<td style="max-width:280px">'+escH(it.desc||"")+(it.photo?' 📷':'')+'</td>'+
+        '<td style="max-width:280px">'+escH(it.desc||"")+(it.photo?' 📷':'')+(it.consign?' <span class="sord-b cons" title="'+escH(it.consignNote||"Деталь клієнта")+'">реалізація</span>':'')+'</td>'+
         '<td style="text-align:right;font-weight:700;white-space:nowrap">'+(it.priceUSD||0)+'</td>'+
         '<td style="text-align:center"><input type="number" min="0" value="'+(it.qty||0)+'" style="width:46px;text-align:center" onclick="event.stopPropagation()" onchange="saleQty('+i+',this.value)"></td>'+
         '<td>'+(it.used?"Б/У":"")+'</td>'+
         '<td style="color:var(--tx3);font-size:11px">'+escH(it.car||"")+'</td>'+
-        '<td style="text-align:right;white-space:nowrap"><span class="pr-del" title="Редагувати" onclick="event.stopPropagation();saleEdit('+i+')" style="margin-right:8px">&#9998;</span><span class="pr-del" onclick="event.stopPropagation();saleDel('+i+')">&#215;</span></td></tr>';
+        '<td style="text-align:right;white-space:nowrap">'+((it.qty||0)>0?'<button class="sale-sell-btn" title="Продано — внести замовлення avto.pro / ТТН" onclick="event.stopPropagation();saleSellOpen('+i+')">💰 Продано</button>':'')+'<span class="pr-del" title="Редагувати" onclick="event.stopPropagation();saleEdit('+i+')" style="margin-right:8px">&#9998;</span><span class="pr-del" onclick="event.stopPropagation();saleDel('+i+')">&#215;</span></td></tr>';
     });
     el.innerHTML=h+'</table>';
   }
@@ -12189,9 +12282,9 @@ function saleListRender(){
 function saleListFoot(){
   var n=SALE_ITEMS.reduce(function(s,i){return s+(i.qty||0);},0);
   var sum=SALE_ITEMS.reduce(function(s,i){return s+(i.priceUSD||0)*(i.qty||0);},0);
-  document.getElementById("sale-list-info").textContent=SALE_ITEMS.length+" позицій · "+n+" шт · на "+Math.round(sum).toLocaleString("uk-UA")+" $";
+  if(SALE_VIEW==="stock") document.getElementById("sale-list-info").textContent=SALE_ITEMS.length+" позицій · "+n+" шт · на "+Math.round(sum).toLocaleString("uk-UA")+" $";
   var gh=document.getElementById("sale-gh-wrap"); if(gh) gh.style.display=isAdmin()?"inline-flex":"none";
-  var u=document.getElementById("sale-pub-url"); if(u) u.style.display=isAdmin()?"":"none";
+  var u=document.getElementById("sale-pub-url"); if(u) u.style.display=(isAdmin() && SALE_VIEW==="stock")?"":"none";
   var b=document.getElementById("sale-pub-btn"); if(b) b.textContent="🚀 Опублікувати"+(saleGhToken()?"":" (потрібен токен)");
 }
 function saleQty(i,v){
@@ -12290,6 +12383,437 @@ function salePublish(){
     }).catch(function(e){ saleListFoot(); showToast("Помилка публікації: "+e.message); });
   };
   SALE_LOADED ? go() : saleLoad().then(go);
+}
+
+// ── ПРОДАЖІ ЗІ СКЛАДУ (колекція sale_orders) → комісія менеджеру ЗЧ ─────────────
+// Менеджер ЗЧ (або власник) відмічає продаж позиції складу: к-ть, ціна (грн),
+// № замовлення avto.pro і/або ТТН. Залишок складу зменшується одразу (скасування
+// повертає). «✓ Завершено» (замовлення на avto.pro завершене) → у цей день комісія
+// менеджеру ЗЧ у Зарплату: work_accruals type "sale_bonus", doc id "sale_"+id —
+// повторне натискання / дві вкладки не задвоять. Комісія за шт: наша деталь 10%,
+// під реалізацію (деталь клієнта) 5%, не більше 400 грн за шт. Тип обирає лише власник
+// (дефолт — позначка «під реалізацію» на позиції складу). pct/cap фіксуються в записі.
+var SALE_VIEW="stock", SALE_ORDERS=[], SALE_ORD_LOADED=false, SALE_ORD_ERR="", SALE_SELL=null, SALE_ORD_ALL=false, SALE_NP_TS=0;
+var SALE_COMM={own:0.10, consign:0.05}, SALE_COMM_CAP=400;
+function saleS(v){ return escH(String(v==null?"":v)); }
+function saleUAH(v){ return Math.round(v||0).toLocaleString("uk-UA")+" грн"; }
+function saleToday(){ return payLocalISO(new Date()); }
+function saleKindOf(k){ return k==="consign" ? "consign" : "own"; }
+function saleBonusCalc(kind, priceUAH, qty, pct, cap){
+  pct = (pct!=null) ? pct : SALE_COMM[saleKindOf(kind)];
+  cap = (cap!=null) ? cap : SALE_COMM_CAP;
+  var raw = Math.round((priceUAH||0)*pct);
+  var per = Math.min(raw, cap);
+  return {pct:pct, cap:cap, raw:raw, per:per, capped:raw>cap, total:per*(qty||0)};
+}
+function saleOrdBonus(o){ return saleBonusCalc(o.kind, o.priceUAH, o.qty, o.pct, o.cap); }
+function saleOrdSum(o){ return Math.round((o.priceUAH||0)*(o.qty||0)); }
+function saleOrdFind(id){ return SALE_ORDERS.find(function(x){ return x._id===id; }) || null; }
+function saleOrderNoOf(v){ v=String(v||"").trim(); return avtoOrderNum(v) || v.replace(/\D/g,""); }
+function saleAccrualName(o){
+  return "Склад avto.pro · "+((o.brand||"")+" "+(o.code||"")).trim()+" × "+(o.qty||0)+
+    (o.orderNo ? " · №"+o.orderNo : (o.ttn ? " · ТТН "+o.ttn : ""))+
+    " · "+(saleKindOf(o.kind)==="consign" ? "реалізація" : "наша")+" "+Math.round(saleOrdBonus(o).pct*100)+"%";
+}
+
+function saleListView(v){
+  SALE_VIEW = (v==="sales") ? "sales" : "stock";
+  var st = SALE_VIEW==="stock";
+  document.getElementById("sale-vw-stock").classList.toggle("on", st);
+  document.getElementById("sale-vw-sales").classList.toggle("on", !st);
+  document.getElementById("sale-list-body").style.display = st ? "" : "none";
+  document.getElementById("sale-stock-foot").style.display = st ? "flex" : "none";
+  document.getElementById("sale-orders-body").style.display = st ? "none" : "";
+  document.getElementById("sale-sales-foot").style.display = st ? "none" : "flex";
+  var u=document.getElementById("sale-pub-url"); if(u) u.style.display = (st && isAdmin()) ? "" : "none";
+  if(st){ if(SALE_LOADED) saleListFoot(); else document.getElementById("sale-list-info").textContent=""; }
+  else { saleOrdersRender(); if(SALE_ORD_LOADED) saleTrackAll(true); }
+}
+function saleOrdersLoad(){
+  return db.collection("sale_orders").get().then(function(snap){
+    SALE_ORDERS=[]; snap.forEach(function(d){ SALE_ORDERS.push(Object.assign({_id:d.id}, d.data())); });
+    SALE_ORD_LOADED=true; SALE_ORD_ERR="";
+    saleOrdersCount();
+    if(SALE_VIEW==="sales"){ saleOrdersRender(); saleTrackAll(true); }
+  }).catch(function(e){
+    SALE_ORD_ERR = (e.code==="permission-denied") ? "у Firestore немає правила для колекції sale_orders (read/write залогіненим — як для sale_stock)." : (e.message||String(e));
+    if(SALE_VIEW==="sales") saleOrdersRender();
+  });
+}
+function saleOrdersCount(){
+  var n=SALE_ORDERS.filter(function(o){ return o.status==="open"; }).length;
+  var c=document.getElementById("sale-vw-cnt"); if(!c) return;
+  c.textContent = n ? String(n) : ""; c.style.display = n ? "" : "none";
+}
+function saleOrdersRender(){
+  var el=document.getElementById("sale-orders-body"); if(!el) return;
+  var inf=document.getElementById("sale-list-info");
+  if(SALE_ORD_ERR){ el.innerHTML='<div style="padding:20px;color:var(--rd)">Помилка: '+saleS(SALE_ORD_ERR)+'</div>'; if(inf) inf.textContent=""; return; }
+  if(!SALE_ORD_LOADED){ el.innerHTML='<div style="padding:20px;color:var(--tx3)">Завантаження...</div>'; return; }
+  var mon=saleToday().slice(0,7), mQ=0, mSum=0, mBon=0;
+  SALE_ORDERS.forEach(function(o){ if(o.status==="done" && String(o.doneAt||"").slice(0,7)===mon){ mQ+=(o.qty||0); mSum+=saleOrdSum(o); mBon+=saleOrdBonus(o).total; } });
+  if(inf) inf.textContent = "Цей місяць (завершені): "+mQ+" шт на "+saleUAH(mSum)+" · комісія менеджеру "+saleUAH(mBon);
+  if(!SALE_ORDERS.length){
+    el.innerHTML='<div style="padding:20px;color:var(--tx3)">Продажів ще немає. У «📦 Склад» біля позиції — «💰 Продано», або «＋ Продаж» нижче.</div>';
+    return;
+  }
+  var byD=function(k){ return function(a,b){ return String(b[k]||b.date||"").localeCompare(String(a[k]||a.date||"")) || String(b.createdAt||"").localeCompare(String(a.createdAt||"")); }; };
+  var open=SALE_ORDERS.filter(function(o){ return o.status==="open"; }).sort(byD("date"));
+  var done=SALE_ORDERS.filter(function(o){ return o.status==="done"; }).sort(byD("doneAt"));
+  var cx=SALE_ORDERS.filter(function(o){ return o.status==="canceled"; }).sort(byD("canceledAt"));
+  var LIM=40, hidden=0;
+  if(!SALE_ORD_ALL){ if(done.length>LIM){ hidden+=done.length-LIM; done=done.slice(0,LIM); } if(cx.length>10){ hidden+=cx.length-10; cx=cx.slice(0,10); } }
+  var h='<table class="sord-t"><tr><th>Дата</th><th>Деталь</th><th class="r">К-ть</th><th class="r">Сума</th><th>Чия</th><th class="r">Комісія</th><th>Замовлення / ТТН</th><th>Статус</th><th></th></tr>';
+  var sec=function(t,list){ if(!list.length) return; h+='<tr class="sord-sec"><td colspan="9">'+t+' · '+list.length+'</td></tr>'; list.forEach(function(o){ h+=saleOrdRow(o); }); };
+  sec("Відкриті — чекають завершення на avto.pro", open);
+  sec("Завершені", done);
+  sec("Скасовані / повернення", cx);
+  h+='</table>';
+  if(hidden) h+='<div style="padding:8px;text-align:center"><button class="btn btn-o" onclick="SALE_ORD_ALL=true;saleOrdersRender()">Показати всі (ще '+hidden+')</button></div>';
+  el.innerHTML=h;
+}
+function saleOrdRow(o){
+  var b=saleOrdBonus(o), adm=isAdmin(), id=o._id, q=function(f){ return f+'(\''+id+'\')'; };
+  var part='<b>'+saleS(o.brand)+'</b> <span style="font-family:var(--mono)">'+saleS(o.code)+'</span>'+
+    (o.desc?'<div class="sm">'+saleS(o.desc)+'</div>':'')+(o.stockId?'':'<div class="sm">поза складом</div>');
+  var ord="";
+  if(o.orderNo) ord+='<div><a href="https://avto.pro/orders/'+encodeURIComponent(o.orderNo)+'/" target="_blank" rel="noopener" style="color:var(--ac);font-weight:700">№ '+saleS(o.orderNo)+'</a></div>';
+  if(o.ttn){
+    ord+='<div class="sm">ТТН <a href="https://novaposhta.ua/tracking/?cargo_number='+encodeURIComponent(o.ttn)+'" target="_blank" rel="noopener" style="color:inherit">'+saleS(o.ttn)+'</a></div>';
+    if(o.ttnStatus) ord+='<div class="sm"'+(npIsDelivered(o.ttnCode)?' style="color:var(--gr);font-weight:700"':'')+'>НП: '+saleS(o.ttnStatus)+'</div>';
+  }
+  if(!ord) ord='<span class="sm">—</span>';
+  if(o.note) ord+='<div class="sm" style="font-style:italic">'+saleS(o.note)+'</div>';
+  var st, acts=[];
+  if(o.status==="open"){
+    st='<span class="sord-b">⏳ відкрито</span>';
+    if(o.ttn && npIsDelivered(o.ttnCode)) st+='<div class="sm" style="color:var(--gr)">посилку отримано — перевірте avto.pro</div>';
+    acts.push('<button class="go" onclick="'+q("saleOrdDone")+'" title="Замовлення на avto.pro завершене — нарахувати комісію">✓ Завершено</button>');
+    if(o.ttn) acts.push('<button onclick="'+q("saleTrackOne")+'" title="Статус Нової Пошти">⟳</button>');
+    acts.push('<button onclick="saleSellOpen(null,\''+id+'\')" title="Редагувати">✎</button>');
+    acts.push('<button onclick="'+q("saleOrdCancel")+'" title="Скасувати продаж — к-ть повернеться на склад">✖</button>');
+  } else if(o.status==="done"){
+    st='<span class="sord-b ok">✓ '+fmtDMY(o.doneAt)+'</span>'+(o.bonusAccrued?'<div class="sm" style="color:var(--gr)">💰 у Зарплаті</div>':'');
+    if(!o.bonusAccrued && b.total>0) acts.push('<button class="go" onclick="'+q("saleAccrue")+'" title="Комісія ще не записалась у Зарплату">💰 Нарахувати</button>');
+    if(adm){
+      acts.push('<button onclick="saleSellOpen(null,\''+id+'\')" title="Редагувати — комісія в Зарплаті перерахується">✎</button>');
+      acts.push('<button onclick="'+q("saleOrdReopen")+'" title="Повернути у відкриті (комісію буде прибрано із Зарплати)">↩</button>');
+      acts.push('<button onclick="'+q("saleOrdCancel")+'" title="Повернення від покупця: к-ть на склад, комісію прибрати">✖</button>');
+    }
+  } else {
+    st='<span class="sord-b">✖ скасовано'+(o.canceledAt?' '+fmtDMY(o.canceledAt):'')+'</span>';
+    if(adm) acts.push('<button onclick="'+q("saleOrdDel")+'" title="Видалити запис">🗑</button>');
+  }
+  var k=saleKindOf(o.kind);
+  return '<tr'+(o.status==="canceled"?' class="cx"':'')+'>'+
+    '<td style="white-space:nowrap">'+fmtDMY(o.date)+(o.author?'<div class="sm">'+saleS(o.author)+'</div>':'')+'</td>'+
+    '<td style="max-width:230px">'+part+'</td>'+
+    '<td class="r">'+(o.qty||0)+'</td>'+
+    '<td class="r"><b>'+saleUAH(saleOrdSum(o))+'</b>'+((o.qty||0)>1?'<div class="sm">'+saleUAH(o.priceUAH)+' / шт</div>':'')+'</td>'+
+    '<td><span class="sord-b '+(k==="consign"?"cons":"own")+'">'+(k==="consign"?"Реалізація":"Наша")+' '+Math.round(b.pct*100)+'%</span></td>'+
+    '<td class="r"><b>'+saleUAH(b.total)+'</b>'+(b.capped?'<div class="sm">ліміт '+b.cap+' грн/шт</div>':'')+'</td>'+
+    '<td>'+ord+'</td>'+
+    '<td>'+st+'</td>'+
+    '<td><div class="sord-acts">'+acts.join("")+'</div></td></tr>';
+}
+
+// ── модалка продажу ──
+function saleSellClose(){ document.getElementById("sale-sell-modal").style.display="none"; SALE_SELL=null; }
+function saleSellOpen(i, ordId){
+  if(!saleCanUse()){ showToast("Лише власник або менеджер ЗЧ"); return; }
+  if(!SALE_LOADED){ saleLoad().then(function(){ saleSellOpen(i, ordId); }).catch(function(e){ showToast("Помилка: "+e.message); }); return; }
+  var o = ordId ? saleOrdFind(ordId) : null;
+  if(ordId && !o) return;
+  if(o && o.status==="canceled") return;
+  if(o && o.status==="done" && !isAdmin()){ showToast("Завершений продаж змінює лише власник"); return; }
+  var it = (i!=null) ? SALE_ITEMS[i] : null;
+  SALE_SELL = {ord:o};
+  var pick=document.getElementById("ss-pick");
+  if(o){
+    pick.innerHTML = o.stockId
+      ? '<option value="'+saleS(o.stockId)+'">'+saleS((o.brand||"")+" "+(o.code||"")+(o.desc?" — "+o.desc.slice(0,60):""))+'</option>'
+      : '<option value="__manual">✎ Поза складом</option>';
+    pick.disabled = true;
+  } else {
+    var opts='<option value="">— оберіть деталь —</option>';
+    SALE_ITEMS.forEach(function(x){ if((x.qty||0)>0) opts+='<option value="'+saleS(x._id)+'">'+saleS((x.brand||"")+" "+(x.code||"")+" — "+(x.desc||"").slice(0,48)+" · "+(x.qty||0)+" шт · "+(x.priceUSD||0)+" $")+'</option>'; });
+    opts+='<option value="__manual">✎ Поза складом (ввести вручну)</option>';
+    pick.innerHTML=opts; pick.disabled=false;
+    pick.value = it ? it._id : "";
+  }
+  document.getElementById("ss-title").textContent = o ? "✎ Продаж — редагування" : "💰 Продаж зі складу";
+  document.getElementById("ss-save-btn").textContent = o ? "Зберегти зміни" : "Зберегти продаж";
+  var ks=document.getElementById("ss-kind"); ks.disabled = !isAdmin();
+  document.getElementById("ss-kind-hint").textContent = isAdmin()
+    ? "Дефолт — з позначки «під реалізацію» на позиції складу."
+    : "Тип визначає власник (позначка «під реалізацію» на позиції складу).";
+  document.getElementById("ss-status").textContent="";
+  if(o){
+    document.getElementById("ss-brand").value=o.brand||"";
+    document.getElementById("ss-code").value=o.code||"";
+    document.getElementById("ss-desc").value=o.desc||"";
+    document.getElementById("ss-qty").value=o.qty||1;
+    document.getElementById("ss-price").value=o.priceUAH||"";
+    ks.value=saleKindOf(o.kind);
+    document.getElementById("ss-order").value=o.orderNo||"";
+    document.getElementById("ss-ttn").value=o.ttn||"";
+    document.getElementById("ss-note").value=o.note||"";
+    document.getElementById("ss-manual").style.display = o.stockId ? "none" : "flex";
+    var sIt=o.stockId ? SALE_ITEMS.find(function(x){ return x._id===o.stockId; }) : null;
+    document.getElementById("ss-sub").textContent = "Внесено "+fmtDMY(o.date)+(o.author?" · "+o.author:"")+
+      (o.status==="done" ? " · завершено "+fmtDMY(o.doneAt)+" — зміна суми/типу перерахує комісію в Зарплаті" : "")+
+      (o.stockId ? (sIt ? " · на складі ще "+(sIt.qty||0)+" шт" : " · позиції вже немає у складі") : "");
+  } else {
+    ["ss-brand","ss-code","ss-desc","ss-order","ss-ttn","ss-note"].forEach(function(f){ document.getElementById(f).value=""; });
+    document.getElementById("ss-qty").value=1;
+    saleSellPick();
+  }
+  saleSellCalc();
+  document.getElementById("sale-sell-modal").style.display="flex";
+  setTimeout(function(){ var f=document.getElementById(o ? "ss-order" : (pick.value ? "ss-price" : "ss-pick")); if(f) f.focus(); },60);
+}
+function saleSellPick(){
+  if(SALE_SELL && SALE_SELL.ord) return;
+  var v=document.getElementById("ss-pick").value;
+  var manual = v==="__manual";
+  document.getElementById("ss-manual").style.display = manual ? "flex" : "none";
+  var it = (!manual && v) ? SALE_ITEMS.find(function(x){ return x._id===v; }) : null;
+  var rate=usdRate||44.1;
+  if(it){
+    document.getElementById("ss-price").value = Math.round((it.priceUSD||0)*rate) || "";
+    document.getElementById("ss-kind").value = it.consign ? "consign" : "own";
+    document.getElementById("ss-sub").textContent = "На складі: "+(it.qty||0)+" шт · ціна на avto.pro "+(it.priceUSD||0)+" $ (≈ "+saleUAH((it.priceUSD||0)*rate)+" за курсом "+rate+")"+
+      (it.car ? " · донор: "+it.car : "")+(it.consign ? " · під реалізацію"+(it.consignNote?" ("+it.consignNote+")":"") : "");
+  } else {
+    if(!manual) document.getElementById("ss-price").value="";
+    document.getElementById("ss-kind").value="own";
+    document.getElementById("ss-sub").textContent = manual ? "Деталь не зі складу — залишок складу не зміниться" : "";
+  }
+  saleSellCalc();
+}
+function saleSellCalc(){
+  var qty=parseInt(document.getElementById("ss-qty").value,10)||0;
+  var price=Math.round(parseFloat(document.getElementById("ss-price").value)||0);
+  var kind=document.getElementById("ss-kind").value;
+  var o=SALE_SELL&&SALE_SELL.ord;
+  var pct=(o && saleKindOf(o.kind)===saleKindOf(kind) && o.pct!=null) ? o.pct : null;
+  var b=saleBonusCalc(kind, price, qty, pct, o ? o.cap : null);
+  document.getElementById("ss-sum").textContent = saleUAH(price*qty);
+  var box=document.getElementById("ss-bonus");
+  if(!price || !qty){ box.innerHTML='<span style="color:var(--tx3)">Комісія менеджеру ЗЧ порахується після ціни й кількості.</span>'; return; }
+  box.innerHTML='Комісія менеджеру ЗЧ: '+Math.round(b.pct*100)+'% від '+saleUAH(price)+' = '+saleUAH(b.raw)+
+    (b.capped ? ' → <b>ліміт '+b.cap+' грн</b>' : '')+' за шт × '+qty+' = <b style="font-size:14px">'+saleUAH(b.total)+'</b>'+
+    '<div style="color:var(--tx3);font-size:11px">Нарахується в Зарплату в день «✓ Завершено» (коли замовлення на avto.pro завершене).</div>';
+}
+function saleSellSave(){
+  var S=SALE_SELL; if(!S) return;
+  var st=document.getElementById("ss-status");
+  var err=function(m){ st.style.color="var(--rd)"; st.textContent=m; };
+  var o=S.ord, editing=!!o;
+  var pickV=document.getElementById("ss-pick").value;
+  var stockId = editing ? (o.stockId||"") : (pickV==="__manual" ? "" : pickV);
+  if(!editing && !pickV) return err("Оберіть деталь зі складу (або «Поза складом»)");
+  var it = stockId ? SALE_ITEMS.find(function(x){ return x._id===stockId; }) : null;
+  if(!editing && stockId && !it) return err("Позицію не знайдено у складі — оновіть список");
+  var brand, code, desc;
+  if(editing && stockId){ brand=o.brand||""; code=o.code||""; desc=o.desc||""; }
+  else if(it){ brand=it.brand||""; code=it.code||""; desc=it.desc||""; }
+  else {
+    brand=document.getElementById("ss-brand").value.trim().toUpperCase();
+    code=document.getElementById("ss-code").value.trim();
+    desc=document.getElementById("ss-desc").value.trim();
+    if(!code && !desc) return err("Вкажіть код або назву деталі");
+  }
+  var qty=parseInt(document.getElementById("ss-qty").value,10)||0;
+  if(qty<1) return err("Кількість — від 1");
+  var price=Math.round(parseFloat(document.getElementById("ss-price").value)||0);
+  if(price<=0) return err("Вкажіть ціну продажу за шт, грн");
+  var orderNo=saleOrderNoOf(document.getElementById("ss-order").value);
+  var ttn=ttnDigits(document.getElementById("ss-ttn").value);
+  if(!orderNo && !ttn) return err("Вкажіть № замовлення avto.pro або ТТН");
+  if(ttn && ttn.length<10) return err("ТТН закороткий");
+  var oldQty = editing ? (o.qty||0) : 0;
+  if(it){
+    var avail=(it.qty||0)+(editing ? oldQty : 0);
+    if(qty>avail) return err("На складі лише "+avail+" шт");
+  }
+  var kind = isAdmin() ? saleKindOf(document.getElementById("ss-kind").value)
+           : (editing ? saleKindOf(o.kind) : ((it && it.consign) ? "consign" : "own"));
+  var pct = (editing && saleKindOf(o.kind)===kind && o.pct!=null) ? o.pct : SALE_COMM[kind];
+  var cap = (editing && o.cap!=null) ? o.cap : SALE_COMM_CAP;
+  var rec={ brand:brand, code:code, desc:desc, qty:qty, priceUAH:price, kind:kind, pct:pct, cap:cap,
+    orderNo:orderNo, ttn:ttn, note:document.getElementById("ss-note").value.trim() };
+  rec.bonusUAH = saleBonusCalc(kind, price, qty, pct, cap).total;
+  var inc=function(d){ return firebase.firestore.FieldValue.increment(d); };
+  st.style.color="var(--tx3)"; st.textContent="Збереження...";
+  if(!editing){
+    Object.assign(rec,{ stockId:stockId, used:it?!!it.used:false, car:it?(it.car||""):"", vin:it?(it.vin||""):"",
+      priceUSD:it?(it.priceUSD||0):0, status:"open", date:saleToday(), ttnStatus:"", ttnCode:"",
+      bonusAccrued:false, bonusAccrualId:"",
+      author:currentUserName||"", authorEmail:currentUser?currentUser.email:"", createdAt:new Date().toISOString() });
+    db.collection("sale_orders").add(rec).then(function(ref){
+      SALE_ORDERS.push(Object.assign({_id:ref.id}, rec)); SALE_ORD_LOADED=true; SALE_ORD_ERR="";
+      if(!it) return;
+      return db.collection("sale_stock").doc(it._id).update({qty:inc(-qty)})
+        .then(function(){ it.qty=(it.qty||0)-qty; })
+        .catch(function(){ showToast("⚠ Залишок складу не зменшився — поправте к-ть вручну"); });
+    }).then(function(){
+      saleSellClose();
+      showToast("💰 Продаж збережено"+(it?" — на складі −"+qty+" шт, не забудьте «Опублікувати»":"")+". Комісія — після «✓ Завершено»");
+      saleOrdersCount();
+      if(SALE_VIEW==="sales") saleOrdersRender(); else if(SALE_LOADED) saleListRender();
+    }).catch(function(e){ err("Помилка: "+(e.code==="permission-denied" ? "у Firestore немає правила для колекції sale_orders" : e.message)); });
+    return;
+  }
+  if(rec.ttn!==(o.ttn||"")){ rec.ttnStatus=""; rec.ttnCode=""; }
+  rec.editedBy=currentUserName||""; rec.editedAt=new Date().toISOString();
+  var dq = it ? (qty-oldQty) : 0;
+  db.collection("sale_orders").doc(o._id).update(rec).then(function(){
+    Object.assign(o, rec);
+    var ps=[];
+    if(dq) ps.push(db.collection("sale_stock").doc(it._id).update({qty:inc(-dq)})
+      .then(function(){ it.qty=(it.qty||0)-dq; })
+      .catch(function(){ showToast("⚠ Залишок складу не змінився — поправте вручну"); }));
+    if(o.status==="done") ps.push(saleAccrualUpdate(o));
+    return Promise.all(ps);
+  }).then(function(){
+    saleSellClose(); showToast("✎ Продаж оновлено"+(dq?" (склад "+(dq>0?"−":"+")+Math.abs(dq)+" шт)":""));
+    saleOrdersRender(); if(SALE_LOADED && SALE_VIEW==="stock") saleListRender();
+  }).catch(function(e){ err("Помилка: "+e.message); });
+}
+
+// ── завершення / комісія ──
+function saleOrdDone(id){
+  var o=saleOrdFind(id); if(!o || o.status!=="open") return;
+  var b=saleOrdBonus(o);
+  if(!confirm("Замовлення на avto.pro завершене?\n\n"+((o.brand||"")+" "+(o.code||"")).trim()+" × "+(o.qty||0)+" — "+saleUAH(saleOrdSum(o))+
+    "\nКомісія менеджеру ЗЧ сьогодні: "+saleUAH(b.total)+" ("+(saleKindOf(o.kind)==="consign"?"реалізація":"наша деталь")+" "+Math.round(b.pct*100)+"%"+(b.capped?", ліміт "+b.cap+" грн/шт":"")+")")) return;
+  var ref=db.collection("sale_orders").doc(id), today=saleToday(), by=currentUserName||"";
+  db.runTransaction(function(tx){
+    return tx.get(ref).then(function(d){
+      if(!d.exists) throw new Error("запис продажу не знайдено");
+      if(d.data().status!=="open") throw new Error("продаж уже закрито (інша вкладка?)");
+      tx.update(ref, {status:"done", doneAt:today, doneBy:by, bonusUAH:b.total});
+    });
+  }).then(function(){
+    o.status="done"; o.doneAt=today; o.doneBy=by; o.bonusUAH=b.total;
+    saleOrdersCount(); saleOrdersRender();
+    if(b.total>0) saleAccrue(id); else showToast("✓ Завершено");
+  }).catch(function(e){ showToast("Помилка: "+e.message); saleOrdersLoad(); });
+}
+function saleAccrue(id){
+  var o=saleOrdFind(id); if(!o || o.status!=="done") return;
+  var b=saleOrdBonus(o); if(b.total<=0) return;
+  db.collection("workers").where("role","==","pmgr").get().then(function(ws){
+    var mgr=null; ws.forEach(function(d){ var w=d.data(); if(w.active!==false && !mgr) mgr={_id:d.id, name:w.name}; });
+    if(!mgr){ showToast("Менеджера ЗЧ немає у Працівниках — комісію не нараховано"); return; }
+    var rate=usdRate||44.1, aid="sale_"+o._id;
+    return db.collection("work_accruals").doc(aid).set({
+      workerId:mgr._id, workerName:mgr.name, role:"pmgr", type:"sale_bonus", rate:rate,
+      saleOrderId:o._id, workName:saleAccrualName(o), carName:"",
+      amountUAH:b.total, amountUSD:Math.round(b.total/rate*100)/100,
+      date:o.doneAt||saleToday(), author:currentUserName||"", authorEmail:currentUser?currentUser.email:"",
+      createdAt:new Date().toISOString()
+    }).then(function(){
+      return db.collection("sale_orders").doc(o._id).update({bonusAccrued:true, bonusAccrualId:aid});
+    }).then(function(){
+      o.bonusAccrued=true; o.bonusAccrualId=aid;
+      showToast("💰 Комісія "+saleUAH(b.total)+" → "+mgr.name+" (Зарплата, "+fmtDMY(o.doneAt)+")");
+      saleOrdersRender();
+    });
+  }).catch(function(e){ showToast("Комісія не записалась: "+e.message+" — натисніть «💰 Нарахувати»"); saleOrdersRender(); });
+}
+// Після правки завершеного продажу (власник) — оновити суму вже нарахованої комісії
+function saleAccrualUpdate(o){
+  var ref=db.collection("work_accruals").doc(o.bonusAccrualId || ("sale_"+o._id));
+  return ref.get().then(function(d){
+    if(!d.exists){ if(o.bonusAccrued) showToast("⚠ Запис комісії в Зарплаті не знайдено"); return; }
+    var a=d.data();
+    if(a.void){ showToast("⚠ Комісію в Зарплаті сторновано — суму не змінено"); return; }
+    var rate=a.rate||usdRate||44.1, b=saleOrdBonus(o);
+    return ref.update({amountUAH:b.total, amountUSD:Math.round(b.total/rate*100)/100, workName:saleAccrualName(o)})
+      .then(function(){ if(Math.round(a.amountUAH||0)!==b.total) showToast("💰 Комісію в Зарплаті змінено: "+saleUAH(a.amountUAH||0)+" → "+saleUAH(b.total)); });
+  }).catch(function(e){ showToast("⚠ Комісію в Зарплаті не оновлено: "+e.message); });
+}
+function saleAccrualDrop(o){
+  return db.collection("work_accruals").doc(o.bonusAccrualId || ("sale_"+o._id)).delete()
+    .catch(function(){ showToast("⚠ Комісію не прибрано — сторнуйте в Зарплаті вручну"); });
+}
+function saleOrdReopen(id){
+  if(!isAdmin()){ showToast("Лише власник"); return; }
+  var o=saleOrdFind(id); if(!o || o.status!=="done") return;
+  if(!confirm("Повернути продаж у відкриті?"+(o.bonusAccrued?"\nКомісію "+saleUAH(saleOrdBonus(o).total)+" буде прибрано із Зарплати.":""))) return;
+  var clr={status:"open", doneAt:"", doneBy:"", bonusAccrued:false, bonusAccrualId:""};
+  saleAccrualDrop(o).then(function(){ return db.collection("sale_orders").doc(id).update(clr); })
+    .then(function(){ Object.assign(o, clr); showToast("↩ Продаж знову відкритий"); saleOrdersCount(); saleOrdersRender(); })
+    .catch(function(e){ showToast("Помилка: "+e.message); });
+}
+function saleOrdCancel(id){
+  var o=saleOrdFind(id); if(!o || o.status==="canceled") return;
+  var wasDone = o.status==="done";
+  if(wasDone && !isAdmin()){ showToast("Завершений продаж скасовує лише власник"); return; }
+  var msg = (wasDone ? "Повернення від покупця — скасувати завершений продаж?" : "Скасувати продаж?")+
+    (o.stockId ? "\n"+(o.qty||0)+" шт повернеться на склад." : "")+
+    (wasDone && o.bonusAccrued ? "\nКомісію "+saleUAH(saleOrdBonus(o).total)+" буде прибрано із Зарплати." : "");
+  if(!confirm(msg)) return;
+  var it = o.stockId ? SALE_ITEMS.find(function(x){ return x._id===o.stockId; }) : null;
+  var ref=db.collection("sale_orders").doc(id), today=saleToday(), by=currentUserName||"";
+  var upd={status:"canceled", canceledAt:today, canceledBy:by, prevStatus:o.status, bonusAccrued:false, bonusAccrualId:""};
+  db.runTransaction(function(tx){
+    return tx.get(ref).then(function(d){
+      if(!d.exists || d.data().status==="canceled") throw new Error("продаж уже скасовано (інша вкладка?)");
+      tx.update(ref, upd);
+    });
+  }).then(function(){
+    Object.assign(o, upd);
+    var ps=[];
+    if(wasDone) ps.push(saleAccrualDrop(o));
+    if(o.stockId) ps.push(db.collection("sale_stock").doc(o.stockId).update({qty:firebase.firestore.FieldValue.increment(o.qty||0)})
+      .then(function(){ if(it) it.qty=(it.qty||0)+(o.qty||0); })
+      .catch(function(){ showToast("⚠ Позиції вже немає у складі — к-ть не повернуто"); }));
+    return Promise.all(ps);
+  }).then(function(){
+    showToast("✖ Продаж скасовано"+(o.stockId?" — к-ть повернуто на склад, не забудьте «Опублікувати»":""));
+    saleOrdersCount(); saleOrdersRender();
+  }).catch(function(e){ showToast("Помилка: "+e.message); saleOrdersLoad(); });
+}
+function saleOrdDel(id){
+  if(!isAdmin()) return;
+  var o=saleOrdFind(id); if(!o || o.status!=="canceled") return;
+  if(!confirm("Видалити скасований продаж назавжди?")) return;
+  db.collection("sale_orders").doc(id).delete().then(function(){
+    SALE_ORDERS=SALE_ORDERS.filter(function(x){ return x._id!==id; }); saleOrdersRender();
+  }).catch(function(e){ showToast("Помилка: "+e.message); });
+}
+
+// ── Нова Пошта: статуси посилок відкритих продажів ──
+function saleTrackAll(silent){
+  if(silent && Date.now()-SALE_NP_TS < 10*60*1000) return;   // авто — не частіше разу на 10 хв
+  SALE_NP_TS=Date.now();
+  var list=SALE_ORDERS.filter(function(o){ return o.status==="open" && o.ttn && !npIsDelivered(o.ttnCode); });
+  if(!list.length){ if(!silent) showToast("Немає відкритих продажів з ТТН у дорозі"); return; }
+  var got=0;
+  Promise.all(list.map(function(o){
+    return npTrack(o.ttn).then(function(s){
+      if(s.status && (s.status!==o.ttnStatus || s.code!==o.ttnCode)){
+        o.ttnStatus=s.status; o.ttnCode=s.code;
+        db.collection("sale_orders").doc(o._id).update({ttnStatus:s.status, ttnCode:s.code}).catch(function(){});
+      }
+      if(npIsDelivered(s.code)) got++;
+    }).catch(function(){});
+  })).then(function(){
+    if(SALE_VIEW==="sales") saleOrdersRender();
+    if(!silent || got) showToast(got ? "📦 Отримано посилок: "+got+" — перевірте avto.pro і натисніть «✓ Завершено»" : "Статуси НП оновлено");
+  });
+}
+function saleTrackOne(id){
+  var o=saleOrdFind(id); if(!o || !o.ttn) return;
+  npTrack(o.ttn).then(function(s){
+    o.ttnStatus=s.status||""; o.ttnCode=s.code||"";
+    db.collection("sale_orders").doc(id).update({ttnStatus:o.ttnStatus, ttnCode:o.ttnCode}).catch(function(){});
+    saleOrdersRender();
+    showToast("НП: "+(s.status||"статус невідомий")+(npIsDelivered(s.code)?" — перевірте avto.pro і закрийте «✓ Завершено»":""));
+  }).catch(function(){ showToast("НП недоступна, спробуйте пізніше"); });
 }
 
 function qopClose(){ var m=document.getElementById("cashq-modal"); if(m) m.style.display="none"; QOP=null; }
@@ -13390,6 +13914,7 @@ function payRenderLedger(){
     else if(a.type==="weekly"){ t="ставка (тиждень)"; txt=a.workName||""; }
     else if(a.type==="dailyop"){ t="доплата"; txt=(a.carName?a.carName+" · ":"")+(a.workName||""); }
     else if(a.type==="lamp_bonus"){ t="бонус · лампи Y011"; txt=a.workName||""; }
+    else if(a.type==="sale_bonus"){ t="комісія · склад avto.pro"; txt=a.workName||""; }
     else if(a.type==="mgr_parts"){ t=(a.pct!=null?a.pct+"% ":"")+"від прибутку ЗЧ"; txt=(a.carName||"")+" · "+(a.workName||""); }
     else if(a.type==="coord_week"){ t="тижнева ставка"; txt=a.workName||""; }
     else if(a.type==="coord_labor"){ t=Math.round(payCoordShareOn(a.srcRole, a.date)*100)+"% з праці"; txt=(a.srcWorkerName||"")+" · "+(a.carName||"")+" · "+(a.workName||""); }
@@ -14436,6 +14961,7 @@ function payBuildReport(wid){
     else if(a.type==="weekly") lbl=a.workName||"Тижнева ставка";
     else if(a.type==="dailyop") lbl="Доплата: "+(a.workName||"")+(a.carName?" · "+a.carName:"");
     else if(a.type==="lamp_bonus") lbl="Бонус за відправку ламп: "+(a.workName||"");
+    else if(a.type==="sale_bonus") lbl="Комісія з продажу: "+(a.workName||"");
     else lbl=(a.carName||"")+(a.workName?" · "+a.workName:"")+(a.partPct?" ("+a.partPct+"%)":"");
     L.push("  "+fmtDMY(a.date)+"  "+lbl+" — "+payFmt(payNative(a,cur),cur));
   });

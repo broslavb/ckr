@@ -1566,6 +1566,7 @@ body.hero-on .hero-pad{margin-right:40vw}
   <div class="tab" id="tab-paint-btn" onclick="switchTab('paint',this)">Малярки</div>
   <div class="tab" id="tab-parking-btn" onclick="switchTab('parking',this)">Парковка</div>
   <div class="tab" id="tab-lamps-btn" onclick="switchTab('lamps',this)">Лампи</div>
+  <div class="tab" id="tab-sale-btn" onclick="switchTab('sale',this)" style="display:none">Склад avto.pro</div>
   <div class="tab" id="tab-receive-btn" onclick="switchTab('receive',this)">Отримання&nbsp;<span id="receive-cnt" style="font-family:var(--mono);font-size:10px;color:var(--tx3)"></span></div>
   <div class="tab" id="tab-archive-btn" onclick="switchTab('archive',this)">Архів&nbsp;<span id="arch-cnt" style="font-family:var(--mono);font-size:10px;color:var(--tx3)"></span></div>
   <div class="tab" id="tab-stats-btn" onclick="switchTab('stats',this)" style="display:none">Статистика</div>
@@ -1576,7 +1577,6 @@ body.hero-on .hero-pad{margin-right:40vw}
       <div onclick="event.stopPropagation();cfgGo('svcprices')">Ціни ТО</div>
       <div onclick="event.stopPropagation();cfgGo('presets')">Шаблони ЗЧ</div>
       <div onclick="event.stopPropagation();closeCfgMenu();pmConsOpen()">Витратні матеріали</div>
-      <div onclick="event.stopPropagation();closeCfgMenu();saleListOpen()">🏷 Склад продажу</div>
     </div>
   </div>
 </div>
@@ -2395,43 +2395,6 @@ body.hero-on .hero-pad{margin-right:40vw}
   </div>
 </div>
 
-<!-- СКЛАД ПРОДАЖУ: список / CSV / публікація -->
-<div id="sale-list-modal" style="display:none;position:fixed;z-index:540;inset:0;background:rgba(0,0,0,.45);align-items:center;justify-content:center">
-  <div style="background:var(--bg2);border-radius:14px;padding:20px 22px;width:min(96vw,980px);max-height:92vh;overflow-y:auto;box-sizing:border-box;box-shadow:0 8px 40px rgba(0,0,0,.3)">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-      <div style="font-size:15px;font-weight:800">🏷 Склад продажу — avto.pro</div>
-      <span class="sale-vw">
-        <button id="sale-vw-stock" class="on" onclick="saleListView('stock')">📦 Склад</button>
-        <button id="sale-vw-sales" onclick="saleListView('sales')">💰 Продажі<span id="sale-vw-cnt" style="display:none"></span></button>
-      </span>
-      <div id="sale-list-info" style="font-size:12px;color:var(--tx3)"></div>
-    </div>
-    <div id="sale-list-body" style="overflow-x:auto"></div>
-    <div id="sale-orders-body" style="overflow-x:auto;display:none"></div>
-    <div id="sale-sales-foot" style="display:none;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
-      <button class="btn btn-p" onclick="saleSellOpen(null)">＋ Продаж</button>
-      <button class="btn btn-o" onclick="saleTrackAll(false)" title="Оновити статуси посилок з Нової Пошти">⟳ Статуси НП</button>
-      <span style="font-size:11px;color:var(--tx3)">Комісія менеджеру ЗЧ: наша деталь 10%, під реалізацію 5% — не більше 400 грн за шт. Нараховується в Зарплату в день «✓ Завершено».</span>
-      <span style="flex:1"></span>
-      <button class="btn btn-o" onclick="saleListClose()">Закрити</button>
-    </div>
-    <div id="sale-stock-foot" style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
-      <button class="btn btn-o" onclick="saleOpen()">＋ Додати вручну</button>
-      <button class="btn btn-p" onclick="saleCSV()">⬇ CSV для avto.pro</button>
-      <button class="btn btn-o" onclick="document.getElementById('sale-imp-file').click()" title="Разовий імпорт поточного складу з avto.pro (формат прайса, роздільник ;)">⬆ Імпорт CSV</button>
-      <input type="file" id="sale-imp-file" accept=".csv,.txt" style="display:none" onchange="saleImport(this.files[0]);this.value=''"/>
-      <span id="sale-gh-wrap" style="display:none;gap:8px;align-items:center">
-        <button class="btn btn-o" id="sale-pub-btn" onclick="salePublish()">🚀 Опублікувати</button>
-        <span style="font-size:10px;color:var(--tx3);cursor:pointer;text-decoration:underline" onclick="saleGhSetToken()">токен</span>
-      </span>
-      <span style="flex:1"></span>
-      <button class="btn btn-o" onclick="saleListClose()">Закрити</button>
-    </div>
-    <div id="sale-pub-url" style="display:none;margin-top:8px;font-size:11px;color:var(--tx3)">Посилання для автооновлення avto.pro («Через удаленный сервер», раз на день):
-      <b style="user-select:all">https://broslavb.github.io/ckr/sale/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
-  </div>
-</div>
-
 <!-- СКЛАД ПРОДАЖУ: продаж позиції (колекція sale_orders) → комісія менеджеру ЗЧ -->
 <div id="sale-sell-modal" style="display:none;position:fixed;z-index:546;inset:0;background:rgba(0,0,0,.45);align-items:center;justify-content:center">
   <div style="background:var(--bg2);border-radius:14px;padding:20px 22px;width:min(94vw,540px);max-height:92vh;overflow-y:auto;box-sizing:border-box;box-shadow:0 8px 40px rgba(0,0,0,.3)">
@@ -2545,6 +2508,45 @@ body.hero-on .hero-pad{margin-right:40vw}
     </div>
     <input type="text" id="receive-search" placeholder="🔎 Пошук: артикул, назва, авто, VIN, постачальник, ТТН…" oninput="RECEIVE_QUERY=this.value;renderReceive()" style="width:100%;background:#fff;border:1px solid var(--bd);color:var(--tx);font-family:var(--mono);font-size:13px;padding:9px 12px;border-radius:4px;outline:none;margin-bottom:14px" autocomplete="off"/>
     <div id="receive-list"><div class="arch-loading">Завантаження...</div></div>
+  </div>
+</div>
+
+<!-- ══ СКЛАД avto.pro — деталі на продаж (sale_stock) і продажі (sale_orders) ══ -->
+<div id="tab-sale" style="display:none">
+  <div class="pay-wrap">
+    <div class="pay-bar" style="flex-wrap:wrap;gap:10px">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <div class="pay-h1">🏷 СКЛАД AVTO.PRO</div>
+        <span class="sale-vw">
+          <button id="sale-vw-stock" class="on" onclick="saleListView('stock')">📦 Склад</button>
+          <button id="sale-vw-sales" onclick="saleListView('sales')">💰 Продажі<span id="sale-vw-cnt" style="display:none"></span></button>
+        </span>
+        <div id="sale-list-info" style="font-size:12px;color:var(--tx3)"></div>
+      </div>
+      <div id="sale-stock-foot" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-o" onclick="saleOpen()">＋ Додати вручну</button>
+        <button class="btn btn-p" onclick="saleCSV()">⬇ CSV для avto.pro</button>
+        <button class="btn btn-o" onclick="document.getElementById('sale-imp-file').click()" title="Разовий імпорт поточного складу з avto.pro (формат прайса, роздільник ;)">⬆ Імпорт CSV</button>
+        <input type="file" id="sale-imp-file" accept=".csv,.txt" style="display:none" onchange="saleImport(this.files[0]);this.value=''"/>
+        <span id="sale-gh-wrap" style="display:none;gap:8px;align-items:center">
+          <button class="btn btn-o" id="sale-pub-btn" onclick="salePublish()">🚀 Опублікувати</button>
+          <span style="font-size:10px;color:var(--tx3);cursor:pointer;text-decoration:underline" onclick="saleGhSetToken()">токен</span>
+        </span>
+      </div>
+      <div id="sale-sales-foot" style="display:none;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-p" onclick="saleSellOpen(null)">＋ Продаж</button>
+        <button class="btn btn-o" onclick="saleTrackAll(false)" title="Оновити статуси посилок з Нової Пошти">⟳ Статуси НП</button>
+      </div>
+    </div>
+    <div class="pay-hint">
+      Деталі на продаж через avto.pro. Додавати — кнопкою 🏷 у рядках Запчастин/ТО або «＋ Додати вручну»; клік по рядку — редагування.
+      Зміни потрапляють на avto.pro після «🚀 Опублікувати» (публікує власник) — avto.pro забирає прайс раз на день.
+      Комісія менеджеру ЗЧ з продажу: наша деталь 10%, під реалізацію 5% — не більше 400 грн за шт; нараховується в Зарплату в день «✓ Завершено».
+    </div>
+    <div id="sale-list-body" style="overflow-x:auto"></div>
+    <div id="sale-orders-body" style="overflow-x:auto;display:none"></div>
+    <div id="sale-pub-url" style="display:none;margin-top:12px;font-size:11px;color:var(--tx3)">Посилання для автооновлення avto.pro («Через удаленный сервер», раз на день):
+      <b style="user-select:all">https://broslavb.github.io/ckr/sale/price.csv</b> · порядок полів у прайсі: 1-Производитель · 2-Код · 3-Цена · 4-Количество · 5-Описание · 6-Б/У · 8-Фото</div>
   </div>
 </div>
 
@@ -3248,7 +3250,7 @@ function isAdmin(){ return currentUser && ADMINS.indexOf(currentUser.email) >= 0
 var USER_PERMS = {
   "broslav.b@gmail.com":    {admin:true},
   "icars.in.ua@gmail.com":  {works:true, parts:true, pay:true, cash:true, parking:true, paint:true, plan:true}, // + нарахування робіт; без виплат/статистики/цін
-  "icars.in.ua2@gmail.com": {parts:true, lamps:true, plan:true}             // Manager: Запчастини/ТО + Лампи Y011 + План (читання)
+  "icars.in.ua2@gmail.com": {parts:true, lamps:true, plan:true, sale:true}  // Manager: Запчастини/ТО + Лампи Y011 + План (читання) + Склад avto.pro
 };
 var DEFAULT_PERMS = {parts:true, cash:true, parking:true, plan:true}; // невідомий залогінений — мінімум прав
 // План редагують лише власник і координатор (акаунт майстра); решта — читання
@@ -3259,7 +3261,7 @@ function canFpz(){ return isAdmin() || (currentUser && currentUser.email==="icar
 function canFact(){ return isAdmin() || (currentUser && currentUser.email==="icars.in.ua@gmail.com"); }
 function userPerms(){
   if(!currentUser) return {};
-  if(ADMINS.indexOf(currentUser.email) >= 0) return {admin:true, works:true, parts:true, pay:true, stats:true, prices:true, cash:true, parking:true, paint:true, lamps:true, plan:true};
+  if(ADMINS.indexOf(currentUser.email) >= 0) return {admin:true, works:true, parts:true, pay:true, stats:true, prices:true, cash:true, parking:true, paint:true, lamps:true, plan:true, sale:true};
   return USER_PERMS[currentUser.email] || DEFAULT_PERMS;
 }
 function can(cap){ var p=userPerms(); return !!(p.admin || p[cap]); }
@@ -3274,6 +3276,7 @@ function applyPerms(){
   show("tab-parking-btn", can("parking"));
   show("tab-paint-btn", can("paint"));
   show("tab-lamps-btn", can("lamps"));
+  show("tab-sale-btn", can("sale"));
   show("tab-plan-btn", can("plan"));
 }
 
@@ -4117,6 +4120,7 @@ function switchTab(t, el) {
   if(t==="parking" && !can("parking")){ showToast("Немає доступу до Парковки"); return; }
   if(t==="paint" && !can("paint")){ showToast("Немає доступу до Малярок"); return; }
   if(t==="lamps" && !can("lamps")){ showToast("Немає доступу до Ламп"); return; }
+  if(t==="sale" && !can("sale")){ showToast("Немає доступу до Складу avto.pro"); return; }
   if(t==="plan" && !can("plan")){ showToast("Немає доступу до Плану"); return; }
   if((t==="stats") && !can("stats")){ showToast("Немає доступу до Статистики"); return; }
   if((t==="settings"||t==="svcprices"||t==="presets") && !can("prices")){ showToast("Немає доступу до цін"); return; }
@@ -4129,8 +4133,8 @@ function switchTab(t, el) {
   el.classList.add("active");
   var editorTab = (t==="works"||t==="parts"||t==="service");
   // Головна, Калькуляції/В роботі та Архів — на всю ширину, без правої заставки
-  var fullTab = editorTab || t==="home" || t==="active" || t==="archive" || t==="plan";
-  ["home","works","parts","service","cash","parking","paint","plan","lamps","pay","stats","active","receive","archive","settings","svcprices","presets"].forEach(function(id){
+  var fullTab = editorTab || t==="home" || t==="active" || t==="archive" || t==="plan" || t==="sale";
+  ["home","works","parts","service","cash","parking","paint","plan","lamps","sale","pay","stats","active","receive","archive","settings","svcprices","presets"].forEach(function(id){
     var e = document.getElementById("tab-"+id);
     if (!e) return;
     e.style.display = id===t ? (id==="works"||id==="parts"||id==="service"?"grid":"block") : "none";
@@ -4147,6 +4151,7 @@ function switchTab(t, el) {
   if (t === "parking") parkInit();
   if (t === "paint") paintInit();
   if (t === "lamps") lampsInit();
+  if (t === "sale") saleListReload();
   if (t === "plan") { PLAN_SEL=null; plansInit(); }   // пункт меню завжди веде на «Усі авто»
   if (t === "pay") payInit();
   if (t === "stats") statsInit();
@@ -5589,7 +5594,7 @@ function homeRender(){
     {i:hsvg("<path d='M19 11c1.2 0 2-.9 2-2s-2-4-2-4-2 2.9-2 4 .8 2 2 2zM3 5h10v6H3zM8 11v4a2 2 0 0 0 2 2h4v4'></path>"), t:"Малярки", d:"Аванси, депозити, факт робіт", a:"#d6336c", r:"214,51,108", cap:"paint", go:"homeGo('paint','tab-paint-btn')"},
     {i:hsvg("<rect x='4' y='3' width='16' height='18' rx='3'></rect><path d='M9 16V8h3.5a2.5 2.5 0 0 1 0 5H9'></path>"), t:"Парковка", d:"Облік стоянки авто", a:"#0b8fb4", r:"11,143,180", cap:"parking", go:"homeGo('parking','tab-parking-btn')"},
     {i:hsvg("<path d='M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z'></path>"), t:"Лампи", d:"LED DETAILING · склад і продажі", a:"#d99a06", r:"217,154,6", cap:"lamps", go:"homeGo('lamps','tab-lamps-btn')"},
-    {i:hsvg("<path d='M6 7h12l1 13H5L6 7z'></path><path d='M9 7a3 3 0 0 1 6 0'></path>"), t:"Склад avto.pro", d:"Деталі на продаж, продажі й комісія", a:"#e8750a", r:"232,117,10", vis:"sale", go:"saleListOpen('stock')",
+    {i:hsvg("<path d='M6 7h12l1 13H5L6 7z'></path><path d='M9 7a3 3 0 0 1 6 0'></path>"), t:"Склад avto.pro", d:"Деталі на продаж, продажі й комісія", a:"#e8750a", r:"232,117,10", cap:"sale", go:"saleListOpen('stock')",
      chips:[{t:"Склад",go:"saleListOpen('stock')"},{t:"Продажі",go:"saleListOpen('sales')"}]},
     {i:hsvg("<path d='M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8'></path>"), t:"Отримання", d:"Замовлені запчастини в дорозі", a:"#7c5cf0", r:"124,92,240", go:"homeGo('receive','tab-receive-btn')"},
     {i:hsvg("<rect x='3' y='4' width='18' height='5' rx='1'></rect><path d='M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4'></path>"), t:"Архів", d:"Завершені та видані авто", a:"#607d8b", r:"96,125,139", go:"homeGo('archive','tab-archive-btn')"},
@@ -5599,7 +5604,6 @@ function homeRender(){
   ];
   g.innerHTML = T.map(function(o){
     if(o.cap && !can(o.cap)) return "";
-    if(o.vis==="sale" && !saleCanUse()) return "";
     var chips = "";
     if(o.chips){
       chips = '<div class="ht-chips">'+o.chips.filter(function(c){ return !c.cap || can(c.cap); }).map(function(c){
@@ -12140,9 +12144,8 @@ var QOP_TITLES={paintadv:"🎨 Аванс малярці", glass:"🪟 Демо�
 // автооновлення «Через удаленный сервер» тягне https://broslavb.github.io/ckr/sale/price.csv
 var SALE_ITEMS=[], SALE_LOADED=false, SALE_SRC=null, SALE_EDIT_ID=null;
 var SALE_BRANDS=["BMW","VAG","MERCEDES","NISSAN","INFINITI","TOYOTA","LEXUS","HONDA","ACURA","MAZDA","HYUNDAI","KIA","LAND ROVER","JAGUAR","PORSCHE","CHRYSLER","JEEP","DODGE","FORD","CHEVROLET","GM","TESLA","SUBARU","MITSUBISHI","VOLVO","4MAX","SIGNEDA","DEPO","FPS","GORDON","MARKET (OEM)"];
-function saleCanUse(){ return canFpz(); }
+function saleCanUse(){ return can("sale"); }
 function saleClose(){ document.getElementById("sale-modal").style.display="none"; }
-function saleListClose(){ document.getElementById("sale-list-modal").style.display="none"; }
 function saleSt(msg,err){ var el=document.getElementById("sale-status"); el.style.color=err?"var(--rd)":"var(--gr)"; el.textContent=msg||""; }
 function saleOpen(pre){
   if(!saleCanUse()){ showToast("Лише власник або менеджер ЗЧ"); return; }
@@ -12221,7 +12224,7 @@ function saleSave(){
       SALE_ITEMS.sort(function(a,b){ return (a.brand||"").localeCompare(b.brand||"") || (a.code||"").localeCompare(b.code||""); });
       SALE_EDIT_ID=null; saleClose();
       showToast("✎ Оновлено: "+brand+" "+code+" — не забудьте «Опублікувати»");
-      if(document.getElementById("sale-list-modal").style.display==="flex") saleListRender();
+      if(saleTabOn()) saleListRender();
     }).catch(function(e){ saleSt("Помилка: "+e.message,1); });
     return;
   }
@@ -12237,7 +12240,7 @@ function saleSave(){
   }).then(function(){
     SALE_LOADED=false; saleClose();
     showToast("🏷 Додано у склад продажу: "+brand+" "+code+" — не забудьте «Опублікувати»");
-    if(document.getElementById("sale-list-modal").style.display==="flex") saleListOpen();
+    if(saleTabOn()) saleListReload();
   }).catch(function(e){ saleSt("Помилка: "+e.message+(e.code==="permission-denied"?" — у Firestore немає правила для sale_stock":""),1); });
 }
 function saleLoad(){
@@ -12247,10 +12250,14 @@ function saleLoad(){
     SALE_LOADED=true;
   });
 }
+// Відкрити сторінку «Склад avto.pro» (з Головної, чипи Склад/Продажі) — на потрібному виді
 function saleListOpen(view){
   if(!saleCanUse()){ showToast("Лише власник або менеджер ЗЧ"); return; }
   if(view) SALE_VIEW=view;
-  document.getElementById("sale-list-modal").style.display="flex";
+  switchTab("sale", document.getElementById("tab-sale-btn"));
+}
+// Перечитати склад і продажі й перемалювати сторінку (вхід на вкладку, після імпорту/додавання)
+function saleListReload(){
   saleListView(SALE_VIEW);
   document.getElementById("sale-list-body").innerHTML='<div style="padding:20px;color:var(--tx3)">Завантаження...</div>';
   saleOrdersLoad();
@@ -12258,6 +12265,7 @@ function saleListOpen(view){
     document.getElementById("sale-list-body").innerHTML='<div style="padding:20px;color:var(--rd)">Помилка: '+escH(e.message)+'<br>Ймовірно, у Firestore немає правила для колекції <b>sale_stock</b> (read/write залогіненим, як parking).</div>';
   });
 }
+function saleTabOn(){ return CURRENT_TAB==="sale"; }
 function saleListRender(){
   var el=document.getElementById("sale-list-body");
   if(!SALE_ITEMS.length){
@@ -12347,8 +12355,8 @@ function saleImport(file){
     if(!confirm("Імпортувати "+batch.length+" позицій у склад продажу?"+(skip?" ("+skip+" дублікатів пропущено)":""))) return;
     document.getElementById("sale-list-info").textContent="Імпорт "+batch.length+" позицій...";
     Promise.all(batch.map(function(d){ return db.collection("sale_stock").add(d); }))
-      .then(function(){ showToast("⬆ Імпортовано "+batch.length+" позицій"); SALE_LOADED=false; saleListOpen(); })
-      .catch(function(e){ showToast("Помилка імпорту: "+e.message); saleListOpen(); });
+      .then(function(){ showToast("⬆ Імпортовано "+batch.length+" позицій"); SALE_LOADED=false; saleListReload(); })
+      .catch(function(e){ showToast("Помилка імпорту: "+e.message); saleListReload(); });
   };
   rd.readAsText(file,"utf-8");
 }
